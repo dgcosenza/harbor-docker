@@ -112,9 +112,11 @@ RUN set -eux; \
         github.com/miekg/dns@latest \
         google.golang.org/grpc@latest; \
     go mod tidy; \
+    go mod vendor; \
+    find vendor -name dns_challenge.go -exec sed -i 's/err == dns\.ErrTruncated/in != nil \&\& in.Truncated/' {} +; \
     install -d /out /out/notices; \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
-        go build -buildvcs=false -trimpath -tags "include_oss include_gcs" -ldflags="-s -w" -o /out/registry ./cmd/registry; \
+        go build -mod=vendor -buildvcs=false -trimpath -tags "include_oss include_gcs" -ldflags="-s -w" -o /out/registry ./cmd/registry; \
     install -m 0644 /src/LICENSE /out/notices/DISTRIBUTION-LICENSE
 
 # ---- Shared Builder 3: Harbor Trivy Scanner Adapter + verified Trivy -------
