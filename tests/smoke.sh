@@ -27,7 +27,10 @@ for _ in $(seq 1 20); do
   [ "$st" = "healthy" ] && break
   sleep 2
 done
-test "$(docker inspect -f '{{.State.Health.Status}}' "$PORTAL_C")" = "healthy"
+if [ "$(docker inspect -f '{{.State.Health.Status}}' "$PORTAL_C")" != "healthy" ]; then
+  docker logs "$PORTAL_C"
+  exit 1
+fi
 test "$(docker exec "$PORTAL_C" id -u)" = "10000"
 docker exec "$PORTAL_C" curl -fsS -o /dev/null http://127.0.0.1:8080/
 docker exec "$PORTAL_C" curl -fsS -o /dev/null http://127.0.0.1:8080/swagger.json
@@ -43,7 +46,10 @@ for _ in $(seq 1 20); do
   [ "$st" = "healthy" ] && break
   sleep 2
 done
-test "$(docker inspect -f '{{.State.Health.Status}}' "$REG_C")" = "healthy"
+if [ "$(docker inspect -f '{{.State.Health.Status}}' "$REG_C")" != "healthy" ]; then
+  docker logs "$REG_C"
+  exit 1
+fi
 test "$(docker exec "$REG_C" id -u)" = "10000"
 docker exec "$REG_C" curl -fsS http://127.0.0.1:5000/v2/
 
