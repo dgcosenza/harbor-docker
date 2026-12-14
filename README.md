@@ -60,7 +60,19 @@ A source-built, multi-arch, rootless **Debian 13 (`trixie-slim`)** 7-image conta
 | Component | Resolved Version |
 | --- | --- |
 | Harbor | `2.15.5` |
-| Base OS | `Debian 13 (trixie-slim)` |
+| Targets | `core, portal, jobservice, registry, registryctl, trivy, exporter` |
+| Trivy | `0.77.0` |
+| Base OS | `Debian 13.8 (trixie-slim)` |
+| Architectures | `linux/amd64, linux/arm64` |
+| Compressed size (per arch) | `amd64: 61.8 MB, arm64: 59.5 MB` |
+| Last verified build (UTC) | `2026-12-14` |
+| Published multi-arch digest | `dgcosenza/harbor-core@sha256:2d78ec5f6e4e8f77db8cbbd2b0a597a99d8e5d644bbfa62179cabc9ef0ce9f62` |
+| GHCR mirror | `ghcr.io/dgcosenza/harbor-core@sha256:2d78ec5f6e4e8f77db8cbbd2b0a597a99d8e5d644bbfa62179cabc9ef0ce9f62` |
+| GitLab mirror | `registry.gitlab.com/dgcosenza/containers/harbor-core@sha256:2d78ec5f6e4e8f77db8cbbd2b0a597a99d8e5d644bbfa62179cabc9ef0ce9f62` |
+| Supply chain | Cosign OIDC signed + SPDX & CycloneDX SBOM attestations + SLSA Build L3 provenance |
+| Security gate (Trivy + Grype on SBOM) | **0 fixable findings of any severity** (13 upstream-unfixed) |
+
+Currently tracked upstream-unfixed findings (no fix released): `CVE-2025-69720`, `CVE-2026-119373`, `CVE-2026-119374`, `CVE-2026-119379`, `CVE-2026-12064`, `CVE-2026-16742`, `CVE-2026-54369`, `CVE-2026-76642`, `CVE-2026-78408`, `CVE-2026-78409` (+3 more in CI artifacts).
 <!-- versions:end -->
 
 ---

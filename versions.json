@@ -4,21 +4,53 @@
   "upstream_license": "Apache-2.0",
   "packaging_license": "MIT",
   "upstream_version": "2.15.5",
+  "changelog_version": "2.15.5",
   "architectures": [
     "linux/amd64",
     "linux/arm64"
   ],
+  "sizes_mb": {
+    "amd64": "61.8",
+    "arm64": "59.5"
+  },
   "signed": true,
   "slsa_provenance": true,
-  "fixable_critical_high": 0,
-  "unfixed_cves": [],
+  "components": {
+    "Harbor": "2.15.5",
+    "Targets": "core, portal, jobservice, registry, registryctl, trivy, exporter",
+    "Trivy": "0.77.0",
+    "Base OS": "Debian 13.8 (trixie-slim)"
+  },
   "target_digests": {
-    "core": "",
-    "portal": "",
-    "jobservice": "",
-    "registry": "",
-    "registryctl": "",
-    "trivy": "",
-    "exporter": ""
-  }
+    "core": "dgcosenza/harbor-core@sha256:2d78ec5f6e4e8f77db8cbbd2b0a597a99d8e5d644bbfa62179cabc9ef0ce9f62",
+    "portal": "sha256:15bdab05335c11d41746d8dd3fce2ee3bc21c444ca099732cfebe50ba224544c",
+    "jobservice": "sha256:7b57fa5bdd7721d1f2a0abacb5cdfe853c6fc88ddda066547cb965b3f1f70293",
+    "registry": "sha256:07b3a75db063fec852a70ce5aff8bc88ff0c31db104abde8ff77006a746a1bbd",
+    "registryctl": "sha256:04188484c40a043547262222adb41b9df745e72a4629f368038f2d17c12f59f7",
+    "trivy": "sha256:94a9368cf58c0966945013180028061f063b56bd52a893f60b3d5fe4faa85a2f",
+    "exporter": "sha256:c128dd310b3320e2cc81916026d5e45b51b51b8b5570953ec0aaf680be1d747d"
+  },
+  "base_image": "debian:trixie-slim",
+  "base_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+  "debian_version": "13.8",
+  "build_date": "2026-12-14",
+  "built_at_utc": "2026-12-14T07:02:33Z",
+  "image_digest": "dgcosenza/harbor-core@sha256:2d78ec5f6e4e8f77db8cbbd2b0a597a99d8e5d644bbfa62179cabc9ef0ce9f62",
+  "ghcr_digest": "ghcr.io/dgcosenza/harbor-core@sha256:2d78ec5f6e4e8f77db8cbbd2b0a597a99d8e5d644bbfa62179cabc9ef0ce9f62",
+  "fixable_critical_high": 0,
+  "unfixed_cves": [
+    "CVE-2025-69720",
+    "CVE-2026-119373",
+    "CVE-2026-119374",
+    "CVE-2026-119379",
+    "CVE-2026-12064",
+    "CVE-2026-16742",
+    "CVE-2026-54369",
+    "CVE-2026-76642",
+    "CVE-2026-78408",
+    "CVE-2026-78409",
+    "CVE-2026-78410",
+    "CVE-2026-8458",
+    "CVE-2026-9538"
+  ]
 }
