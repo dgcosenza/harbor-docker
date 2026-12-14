@@ -76,13 +76,15 @@ RUN set -eux; \
         go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@latest \
         google.golang.org/grpc@latest; \
     go mod tidy; \
+    go mod vendor; \
+    find vendor -name reference_deprecated.go -exec sed -i 's/return reference\.SplitHostname(named)/return reference.Domain(named), reference.Path(named)/' {} +; \
     COMMIT="$(git -C /src rev-parse --short HEAD)"; \
     LDFLAGS="-s -w -X github.com/goharbor/harbor/src/pkg/version.ReleaseVersion=v${HARBOR_VERSION} -X github.com/goharbor/harbor/src/pkg/version.GitCommit=${COMMIT}"; \
     install -d /out/bin /out/core /out/notices; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_core ./core; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_jobservice ./jobservice; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_registryctl ./registryctl; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_exporter ./cmd/exporter; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -mod=vendor -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_core ./core; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -mod=vendor -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_jobservice ./jobservice; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -mod=vendor -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_registryctl ./registryctl; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -mod=vendor -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_exporter ./cmd/exporter; \
     cp -a /src/src/core/views /out/core/views; \
     cp -a /src/make/migrations /out/core/migrations; \
     cp -a /src/icons /out/core/icons; \
