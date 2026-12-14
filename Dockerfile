@@ -67,7 +67,6 @@ RUN set -eux; \
         github.com/Azure/go-ntlmssp@latest \
         github.com/klauspost/compress@latest \
         github.com/gorilla/csrf@latest \
-        github.com/distribution/distribution@v2.8.4-0.20260923142519-db037680f2ac+incompatible \
         helm.sh/helm/v3@latest \
         go.opentelemetry.io/otel@latest \
         go.opentelemetry.io/otel/sdk@latest \
