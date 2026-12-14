@@ -1,0 +1,100 @@
+# Minimal component reference pairing Harbor's 7 hardened FNX Labs images with
+# dgcosenza/postgresql and dgcosenza/valkey. Supply your Harbor config files in ./config/.
+services:
+  postgres:
+    image: dgcosenza/postgresql:latest
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: registry
+      POSTGRES_PASSWORD: ${HARBOR_DB_PASSWORD:?Set HARBOR_DB_PASSWORD in .env}
+    volumes:
+      - harbor_pg:/var/lib/postgresql/data
+    networks: [harbor]
+
+  valkey:
+    image: dgcosenza/valkey:latest
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - harbor_valkey:/data
+    networks: [harbor]
+
+  registry:
+    image: dgcosenza/harbor-registry:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - harbor_registry:/storage
+    networks: [harbor]
+
+  registryctl:
+    image: dgcosenza/harbor-registryctl:latest
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [harbor]
+
+  core:
+    image: dgcosenza/harbor-core:latest
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [postgres, valkey, registry]
+    networks: [harbor]
+
+  jobservice:
+    image: dgcosenza/harbor-jobservice:latest
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [core, valkey]
+    networks: [harbor]
+
+  portal:
+    image: dgcosenza/harbor-portal:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:uid=10000,gid=10000,mode=1777,size=32m
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [harbor]
+
+  trivy:
+    image: dgcosenza/harbor-trivy:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:uid=10000,gid=10000,size=64m
+    environment:
+      SCANNER_STORE_REDIS_URL: redis://valkey:6379/5
+      SCANNER_JOB_QUEUE_REDIS_URL: redis://valkey:6379/5
+    networks: [harbor]
+
+  exporter:
+    image: dgcosenza/harbor-exporter:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [core, postgres, valkey]
+    networks: [harbor]
+
+volumes:
+  harbor_pg:
+  harbor_valkey:
+  harbor_registry:
+
+networks:
+  harbor:
+    internal: true

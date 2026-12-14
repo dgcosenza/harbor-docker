@@ -1,0 +1,7 @@
+version: 0.1
+log:
+  level: info
+storage:
+  inmemory: {}
+http:
+  addr: :5000

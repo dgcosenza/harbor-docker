@@ -1,0 +1,1506 @@
+name: Daily Harbor 7-image stack
+
+on:
+  schedule:
+    - cron: '40 7 * * *'
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      harbor_version:
+        description: 'Override Harbor v2 version (e.g. 2.15.5; empty for latest stable release)'
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_PREFIX: dgcosenza/harbor
+  UPSTREAM_VERSION_DEFAULT: '2.15.5'
+
+jobs:
+  public-check:
+    name: Public content check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify public-content rules, LICENSE, attribution, and license badges
+        env:
+          PR_TEXT: ${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}
+        run: .github/scripts/public-check.sh
+
+  hadolint:
+    name: Hadolint Dockerfile lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint Dockerfile (blocking on warning+)
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          config: .hadolint.yaml
+          failure-threshold: warning
+
+  gitleaks:
+    name: Gitleaks secret scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install and verify Gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="8.30.1"
+          SHA="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          curl -fsSLo /tmp/gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${VER}/gitleaks_${VER}_linux_x64.tar.gz"
+          echo "${SHA}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          rm -f /tmp/gitleaks /tmp/gitleaks.tar.gz
+      - name: Scan git history for secrets
+        shell: bash
+        run: gitleaks git --verbose --redact --no-banner
+
+  resolve:
+    name: Resolve upstream releases and base digests
+    needs: [public-check, hadolint, gitleaks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      upstream_version: ${{ steps.resolve.outputs.upstream_version }}
+      trivy_version: ${{ steps.resolve.outputs.trivy_version }}
+      trivy_sha_amd64: ${{ steps.resolve.outputs.trivy_sha_amd64 }}
+      trivy_sha_arm64: ${{ steps.resolve.outputs.trivy_sha_arm64 }}
+      go_base: ${{ steps.resolve.outputs.go_base }}
+      node_base: ${{ steps.resolve.outputs.node_base }}
+      debian_base: ${{ steps.resolve.outputs.debian_base }}
+      base_digest: ${{ steps.resolve.outputs.base_digest }}
+      build_date: ${{ steps.resolve.outputs.build_date }}
+      build_date_iso: ${{ steps.resolve.outputs.build_date_iso }}
+      created: ${{ steps.resolve.outputs.created }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve Harbor, Trivy, Go, Node, and Debian 13 versions
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.harbor_version }}
+        run: |
+          set -euo pipefail
+          api() {
+            curl -fsSL \
+              -H 'Accept: application/vnd.github+json' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'X-GitHub-Api-Version: 2022-11-28' \
+              "$@"
+          }
+
+          RELS_JSON="$(api 'https://api.github.com/repos/goharbor/harbor/releases?per_page=20')"
+          VER="${INPUT_VERSION}"
+          if [ -z "$VER" ]; then
+            VER="$(printf '%s' "$RELS_JSON" \
+              | jq -r '[.[] | select(.prerelease == false and .draft == false) | .tag_name | select(test("^v2\.[0-9]+\.[0-9]+$"))] | .[0] // empty' \
+              | sed 's/^v//')"
+          fi
+          test -n "$VER" || VER="${UPSTREAM_VERSION_DEFAULT}"
+
+          TRIVY_VER="$(api 'https://api.github.com/repos/aquasecurity/trivy/releases?per_page=10' \
+            | jq -r '[.[] | select(.prerelease == false and .draft == false) | .tag_name | select(test("^v[0-9]+\.[0-9]+\.[0-9]+$"))] | .[0]' | sed 's/^v//')"
+          TRIVY_SUMS="$(curl -fsSL --retry 3 "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}/trivy_${TRIVY_VER}_checksums.txt")"
+          TRIVY_SHA_AMD64="$(printf '%s\n' "$TRIVY_SUMS" | awk '/Linux-64bit\.tar\.gz$/ {print $1; exit}')"
+          TRIVY_SHA_ARM64="$(printf '%s\n' "$TRIVY_SUMS" | awk '/Linux-ARM64\.tar\.gz$/ {print $1; exit}')"
+          test "${#TRIVY_SHA_AMD64}" -eq 64 && test "${#TRIVY_SHA_ARM64}" -eq 64
+
+          BASE_DIGEST="$(curl -fsSL "https://hub.docker.com/v2/repositories/library/debian/tags/trixie-slim" | jq -r '.digest // empty')"
+          DEBIAN_BASE="debian:trixie-slim"
+          [ -n "$BASE_DIGEST" ] && DEBIAN_BASE="${DEBIAN_BASE}@${BASE_DIGEST}"
+
+          GO_TAG_LINE="$(curl -fsSL "https://hub.docker.com/v2/repositories/library/golang/tags/?page_size=20&name=trixie" \
+            | jq -r '[.results[] | select(.name | test("^1\.[0-9]+\.[0-9]+-trixie$"))][0] | "\(.name)@\(.digest)"')"
+          GO_BASE="golang:${GO_TAG_LINE}"
+
+          NODE_TAG_LINE="$(curl -fsSL "https://hub.docker.com/v2/repositories/library/node/tags/?page_size=20&name=trixie-slim" \
+            | jq -r '[.results[] | select(.name | test("^24\.[0-9]+\.[0-9]+-trixie-slim$"))][0] | "\(.name)@\(.digest)"')"
+          NODE_BASE="node:${NODE_TAG_LINE}"
+
+          : > upstream-changes.md
+          OLD_VER="$(jq -r '.upstream_version // ""' versions.json 2>/dev/null || true)"
+          if [ "$VER" != "$OLD_VER" ]; then
+            REL_BODY="$(printf '%s' "$RELS_JSON" | jq -r --arg t "v${VER}" '[.[] | select(.tag_name == $t)][0].body // ""')"
+            echo "## Harbor v${VER}" >> upstream-changes.md
+            printf '%s\n\n' "$REL_BODY" >> upstream-changes.md
+          fi
+
+          BUILD_DATE="$(date -u +%Y%m%d)"
+          BUILD_DATE_ISO="$(date -u +%Y-%m-%d)"
+          CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          {
+            echo "upstream_version=${VER}"
+            echo "trivy_version=${TRIVY_VER}"
+            echo "trivy_sha_amd64=${TRIVY_SHA_AMD64}"
+            echo "trivy_sha_arm64=${TRIVY_SHA_ARM64}"
+            echo "go_base=${GO_BASE}"
+            echo "node_base=${NODE_BASE}"
+            echo "debian_base=${DEBIAN_BASE}"
+            echo "base_digest=${BASE_DIGEST}"
+            echo "build_date=${BUILD_DATE}"
+            echo "build_date_iso=${BUILD_DATE_ISO}"
+            echo "created=${CREATED}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload upstream changes artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-changes
+          path: upstream-changes.md
+          retention-days: 90
+          if-no-files-found: ignore
+
+  build-test-scan:
+    name: Build, smoke, Dive, SBOM & scan 7 Harbor images (${{ matrix.arch }})
+    needs: resolve
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+            dive_sha: 0970549eb4a306f8825a84145a2534153badb4d7dcf3febd1967c706367c3d0e
+            syft_sha: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+            grype_sha: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            dive_sha: 2fcd2cf20f634ccdb41efac44048b204bfc867c115641f37a7420693ed480a18
+            syft_sha: 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+            grype_sha: 819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build harbor-core (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: core
+          platforms: ${{ matrix.platform }}
+          load: true
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=harbor-${{ matrix.arch }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-core:ci-candidate-${{ matrix.arch }}
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Build harbor-portal (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: portal
+          platforms: ${{ matrix.platform }}
+          load: true
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-portal:ci-candidate-${{ matrix.arch }}
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Build harbor-jobservice (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: jobservice
+          platforms: ${{ matrix.platform }}
+          load: true
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-jobservice:ci-candidate-${{ matrix.arch }}
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Build harbor-registry (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: registry
+          platforms: ${{ matrix.platform }}
+          load: true
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-registry:ci-candidate-${{ matrix.arch }}
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Build harbor-registryctl (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: registryctl
+          platforms: ${{ matrix.platform }}
+          load: true
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-registryctl:ci-candidate-${{ matrix.arch }}
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Build harbor-trivy (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: trivy
+          platforms: ${{ matrix.platform }}
+          load: true
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-trivy:ci-candidate-${{ matrix.arch }}
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Build harbor-exporter (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: exporter
+          platforms: ${{ matrix.platform }}
+          load: true
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-exporter:ci-candidate-${{ matrix.arch }}
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+
+      - name: Inspect OS version and sizes across all 7 targets
+        id: inspect_image
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          DEBIAN_VERSION="$(docker run --rm --entrypoint cat "${IMAGE_PREFIX}-core:ci-candidate-${ARCH}" /etc/debian_version | tr -d '\r\n')"
+          SIZE_BYTES="$(docker image inspect --format='{{.Size}}' "${IMAGE_PREFIX}-core:ci-candidate-${ARCH}")"
+          SIZE_MB="$(python3 -c "print(f'{int(${SIZE_BYTES})/1000000:.1f}')")"
+          echo "debian_version=${DEBIAN_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "size_mb=${SIZE_MB}" >> "$GITHUB_OUTPUT"
+          for t in core portal jobservice registry registryctl trivy exporter; do
+            sb="$(docker image inspect --format='{{.Size}}' "${IMAGE_PREFIX}-${t}:ci-candidate-${ARCH}")"
+            echo "harbor-${t} (${ARCH}): ${sb} bytes"
+          done
+
+      - name: Smoke-test all 7 Harbor targets (${{ matrix.arch }})
+        shell: bash
+        run: ./tests/smoke.sh "${IMAGE_PREFIX}" "ci-candidate-${{ matrix.arch }}"
+
+      - name: Install verified Dive, Syft, and Grype (${{ matrix.arch }})
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIVE_SHA: ${{ matrix.dive_sha }}
+          SYFT_SHA: ${{ matrix.syft_sha }}
+          GRYPE_SHA: ${{ matrix.grype_sha }}
+        run: |
+          set -euo pipefail
+          curl -fsSLo /tmp/dive.tar.gz "https://github.com/wagoodman/dive/releases/download/v0.13.1/dive_0.13.1_linux_${ARCH}.tar.gz"
+          echo "${DIVE_SHA}  /tmp/dive.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/dive.tar.gz -C /tmp dive
+          install -m 0755 /tmp/dive /usr/local/bin/dive
+
+          curl -fsSLo /tmp/syft.tar.gz "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_${ARCH}.tar.gz"
+          echo "${SYFT_SHA}  /tmp/syft.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/syft.tar.gz -C /tmp syft
+          install -m 0755 /tmp/syft /usr/local/bin/syft
+
+          curl -fsSLo /tmp/grype.tar.gz "https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_${ARCH}.tar.gz"
+          echo "${GRYPE_SHA}  /tmp/grype.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/grype.tar.gz -C /tmp grype
+          install -m 0755 /tmp/grype /usr/local/bin/grype
+          rm -f /tmp/dive /tmp/dive.tar.gz /tmp/syft /tmp/syft.tar.gz /tmp/grype /tmp/grype.tar.gz
+
+      - name: Dive efficiency gate + Syft SBOMs + Grype SBOM HARD GATE on all 7 targets (${{ matrix.arch }})
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          for t in core portal jobservice registry registryctl trivy exporter; do
+            IMG="${IMAGE_PREFIX}-${t}:ci-candidate-${ARCH}"
+            echo "==> Dive gate: ${IMG}"
+            dive --ci-config .dive-ci "${IMG}"
+            echo "==> Syft SBOMs: ${IMG}"
+            syft "docker:${IMG}" -o "spdx-json=sbom-${t}-${ARCH}.spdx.json"
+            syft "docker:${IMG}" -o "cyclonedx-json=sbom-${t}-${ARCH}.cdx.json"
+            echo "==> Grype HARD GATE: ${IMG}"
+            grype "sbom:sbom-${t}-${ARCH}.spdx.json" --only-fixed --fail-on negligible -o table | tee "grype-report-${t}-${ARCH}.txt"
+          done
+
+      - name: Scan harbor-core with Trivy — informational table & JSON (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-core:ci-candidate-${{ matrix.arch }}'
+          format: 'json'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          exit-code: '0'
+          output: 'trivy-report-${{ matrix.arch }}.json'
+
+      - name: Compute CVE diff (${{ matrix.arch }})
+        shell: bash
+        run: python3 .github/scripts/cve-diff.py versions.json "trivy-report-${{ matrix.arch }}.json" "cve-diff-${{ matrix.arch }}.json"
+
+      - name: Scan harbor-core with Trivy — SARIF (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-core:ci-candidate-${{ matrix.arch }}'
+          format: 'sarif'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          output: 'trivy-results-${{ matrix.arch }}.sarif'
+          exit-code: '0'
+
+      - name: Upload Trivy SARIF (${{ matrix.arch }})
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@38112626f97ac1fd7acf3df7ebca51f4677c1b38 # codeql-bundle-v2.27.6
+        with:
+          sarif_file: 'trivy-results-${{ matrix.arch }}.sarif'
+          category: trivy-harbor-${{ matrix.arch }}
+
+      - name: Trivy HARD GATE — harbor-core (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-core:ci-candidate-${{ matrix.arch }}'
+          format: 'table'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy HARD GATE — harbor-portal (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-portal:ci-candidate-${{ matrix.arch }}'
+          format: 'table'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy HARD GATE — harbor-jobservice (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-jobservice:ci-candidate-${{ matrix.arch }}'
+          format: 'table'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy HARD GATE — harbor-registry (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-registry:ci-candidate-${{ matrix.arch }}'
+          format: 'table'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy HARD GATE — harbor-registryctl (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-registryctl:ci-candidate-${{ matrix.arch }}'
+          format: 'table'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy HARD GATE — harbor-trivy (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-trivy:ci-candidate-${{ matrix.arch }}'
+          format: 'table'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy HARD GATE — harbor-exporter (${{ matrix.arch }})
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_PREFIX }}-exporter:ci-candidate-${{ matrix.arch }}'
+          format: 'table'
+          scanners: 'vuln'
+          vuln-type: 'os,library'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Log in to GHCR for verified per-arch digest staging
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push verified harbor-core by digest to GHCR
+        id: push_core
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: core
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ env.IMAGE_PREFIX }}-core,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Push verified harbor-portal by digest to GHCR
+        id: push_portal
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: portal
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ env.IMAGE_PREFIX }}-portal,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Push verified harbor-jobservice by digest to GHCR
+        id: push_jobservice
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: jobservice
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ env.IMAGE_PREFIX }}-jobservice,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Push verified harbor-registry by digest to GHCR
+        id: push_registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: registry
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ env.IMAGE_PREFIX }}-registry,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Push verified harbor-registryctl by digest to GHCR
+        id: push_registryctl
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: registryctl
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ env.IMAGE_PREFIX }}-registryctl,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Push verified harbor-trivy by digest to GHCR
+        id: push_trivy
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: trivy
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ env.IMAGE_PREFIX }}-trivy,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+      - name: Push verified harbor-exporter by digest to GHCR
+        id: push_exporter
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: exporter
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=harbor-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ env.IMAGE_PREFIX }}-exporter,push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            GO_BASE=${{ needs.resolve.outputs.go_base }}
+            NODE_BASE=${{ needs.resolve.outputs.node_base }}
+            DEBIAN_BASE=${{ needs.resolve.outputs.debian_base }}
+            HARBOR_VERSION=${{ needs.resolve.outputs.upstream_version }}
+            TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
+            TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
+            TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            IMAGE_CREATED=${{ needs.resolve.outputs.created }}
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_SOURCE=https://github.com/${{ github.repository }}
+
+      - name: Verify pushed GHCR digests match scanned images for all 7 targets (${{ matrix.arch }})
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIG_CORE: ${{ steps.push_core.outputs.digest }}
+          DIG_PORTAL: ${{ steps.push_portal.outputs.digest }}
+          DIG_JOBSERVICE: ${{ steps.push_jobservice.outputs.digest }}
+          DIG_REGISTRY: ${{ steps.push_registry.outputs.digest }}
+          DIG_REGISTRYCTL: ${{ steps.push_registryctl.outputs.digest }}
+          DIG_TRIVY: ${{ steps.push_trivy.outputs.digest }}
+          DIG_EXPORTER: ${{ steps.push_exporter.outputs.digest }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          verify_one() {
+            local target="$1" dig="$2"
+            local img="${IMAGE_PREFIX}-${target}:ci-candidate-${ARCH}"
+            local repo="${IMAGE_PREFIX}-${target}"
+            local scanned_layers manifest pushed_cfg bearer pushed_layers
+            scanned_layers="$(docker image inspect --format='{{json .RootFS.Layers}}' "$img" | jq -c '.')"
+            manifest="$(docker buildx imagetools inspect --raw "ghcr.io/${repo}@${dig}")"
+            pushed_cfg="$(printf '%s' "$manifest" | jq -r '.config.digest // empty')"
+            test -n "$pushed_cfg"
+            bearer="$(curl -fsSL -u "${GHCR_USER}:${GHCR_TOKEN}" "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull" | jq -r '.token')"
+            pushed_layers="$(curl -fsSL -H "Authorization: Bearer ${bearer}" "https://ghcr.io/v2/${repo}/blobs/${pushed_cfg}" | jq -c '.rootfs.diff_ids')"
+            if [ -z "$scanned_layers" ] || [ "$scanned_layers" = "null" ] || [ "$scanned_layers" != "$pushed_layers" ]; then
+              echo "ERROR: [${target}] Pushed GHCR rootfs layers differ from scanned local image!" >&2
+              exit 1
+            fi
+            echo "==> [${target}] Cryptographic RootFS parity verified."
+          }
+          verify_one core "$DIG_CORE"
+          verify_one portal "$DIG_PORTAL"
+          verify_one jobservice "$DIG_JOBSERVICE"
+          verify_one registry "$DIG_REGISTRY"
+          verify_one registryctl "$DIG_REGISTRYCTL"
+          verify_one trivy "$DIG_TRIVY"
+          verify_one exporter "$DIG_EXPORTER"
+
+      - name: Record per-arch metadata
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIG_CORE: ${{ steps.push_core.outputs.digest }}
+          DIG_PORTAL: ${{ steps.push_portal.outputs.digest }}
+          DIG_JOBSERVICE: ${{ steps.push_jobservice.outputs.digest }}
+          DIG_REGISTRY: ${{ steps.push_registry.outputs.digest }}
+          DIG_REGISTRYCTL: ${{ steps.push_registryctl.outputs.digest }}
+          DIG_TRIVY: ${{ steps.push_trivy.outputs.digest }}
+          DIG_EXPORTER: ${{ steps.push_exporter.outputs.digest }}
+          DEBIAN_VERSION: ${{ steps.inspect_image.outputs.debian_version }}
+          SIZE_MB: ${{ steps.inspect_image.outputs.size_mb }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg arch "$ARCH" \
+            --arg core "$DIG_CORE" \
+            --arg portal "$DIG_PORTAL" \
+            --arg jobservice "$DIG_JOBSERVICE" \
+            --arg registry "$DIG_REGISTRY" \
+            --arg registryctl "$DIG_REGISTRYCTL" \
+            --arg trivy "$DIG_TRIVY" \
+            --arg exporter "$DIG_EXPORTER" \
+            --arg debian_version "$DEBIAN_VERSION" \
+            --arg size_mb "$SIZE_MB" \
+            '{arch: $arch, digests: {core: $core, portal: $portal, jobservice: $jobservice, registry: $registry, registryctl: $registryctl, trivy: $trivy, exporter: $exporter}, debian_version: $debian_version, size_mb: $size_mb}' \
+            > "arch-meta-${ARCH}.json"
+
+      - name: Upload per-arch artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch-artifacts-${{ matrix.arch }}
+          path: |
+            arch-meta-${{ matrix.arch }}.json
+            sbom-*-${{ matrix.arch }}.spdx.json
+            sbom-*-${{ matrix.arch }}.cdx.json
+            trivy-report-${{ matrix.arch }}.json
+            cve-diff-${{ matrix.arch }}.json
+            grype-report-*-${{ matrix.arch }}.txt
+          retention-days: 90
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish 7 multi-arch Harbor indices, Cosign sign/attest, SLSA L3 & Release
+    needs: [resolve, build-test-scan]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download per-arch artifacts and upstream changes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: .ci-in
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install verified crane
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA="0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0"
+          curl -fsSLo /tmp/crane.tar.gz "https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${SHA}  /tmp/crane.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/crane.tar.gz -C /tmp crane
+          install -m 0755 /tmp/crane /usr/local/bin/crane
+          rm -f /tmp/crane /tmp/crane.tar.gz
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Docker Hub publish credentials
+        id: hub_auth
+        shell: bash
+        env:
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Stage all 7 multi-arch indices, Cosign sign & SBOM attest, verify, and promote
+        id: index
+        shell: bash
+        env:
+          VER: ${{ needs.resolve.outputs.upstream_version }}
+          BDATE: ${{ needs.resolve.outputs.build_date }}
+          HUB_ENABLED: ${{ steps.hub_auth.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          cosign_retry() {
+            local _a
+            for _a in 1 2 3; do
+              "$@" && return 0
+              sleep 5
+            done
+            return 1
+          }
+          SHA_TAG="sha-${GITHUB_SHA::7}"
+          DATE_TAG="${VER}-${BDATE}"
+          MAJOR_TAG="${VER%%.*}"
+          PROMOTE_TAGS="latest,${MAJOR_TAG},${VER},${DATE_TAG}"
+          CERT_RE="^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/daily\.yml@refs/heads/main$"
+          OIDC_ISSUER="https://token.actions.githubusercontent.com"
+
+          for t in core portal jobservice registry registryctl trivy exporter; do
+            D_AMD64="$(jq -r --arg t "$t" '.digests[$t]' .ci-in/arch-artifacts-amd64/arch-meta-amd64.json)"
+            D_ARM64="$(jq -r --arg t "$t" '.digests[$t]' .ci-in/arch-artifacts-arm64/arch-meta-arm64.json)"
+            IMG="${IMAGE_PREFIX}-${t}"
+
+            docker buildx imagetools create \
+              -t "ghcr.io/${IMG}:${SHA_TAG}" \
+              "ghcr.io/${IMG}@${D_AMD64}" \
+              "ghcr.io/${IMG}@${D_ARM64}"
+
+            IDX="$(crane digest "ghcr.io/${IMG}:${SHA_TAG}")"
+            echo "digest_${t}=${IDX}" >> "$GITHUB_OUTPUT"
+
+            REGS=("ghcr.io/${IMG}")
+            if [ "$HUB_ENABLED" = "true" ]; then
+              crane copy "ghcr.io/${IMG}@${IDX}" "index.docker.io/${IMG}:${SHA_TAG}"
+              test "$(crane digest "index.docker.io/${IMG}:${SHA_TAG}")" = "${IDX}"
+              REGS+=("index.docker.io/${IMG}")
+            fi
+
+            for reg in "${REGS[@]}"; do
+              cosign_retry cosign sign --yes "${reg}@${IDX}"
+              cosign_retry cosign sign --yes "${reg}@${D_AMD64}"
+              cosign_retry cosign sign --yes "${reg}@${D_ARM64}"
+              cosign_retry cosign attest --yes --predicate ".ci-in/arch-artifacts-amd64/sbom-${t}-amd64.spdx.json" --type spdxjson "${reg}@${D_AMD64}"
+              cosign_retry cosign attest --yes --predicate ".ci-in/arch-artifacts-amd64/sbom-${t}-amd64.cdx.json" --type cyclonedx "${reg}@${D_AMD64}"
+              cosign_retry cosign attest --yes --predicate ".ci-in/arch-artifacts-arm64/sbom-${t}-arm64.spdx.json" --type spdxjson "${reg}@${D_ARM64}"
+              cosign_retry cosign attest --yes --predicate ".ci-in/arch-artifacts-arm64/sbom-${t}-arm64.cdx.json" --type cyclonedx "${reg}@${D_ARM64}"
+              cosign_retry cosign verify \
+                --certificate-identity-regexp="${CERT_RE}" \
+                --certificate-oidc-issuer="${OIDC_ISSUER}" \
+                "${reg}@${IDX}" >/dev/null
+            done
+
+            IFS=',' read -r -a TAG_LIST <<< "${PROMOTE_TAGS}"
+            for tag in "${TAG_LIST[@]}"; do
+              crane tag "ghcr.io/${IMG}@${IDX}" "${tag}"
+              if [ "$HUB_ENABLED" = "true" ]; then
+                crane tag "index.docker.io/${IMG}@${IDX}" "${tag}"
+              fi
+            done
+          done
+
+          CORE_AMD64="$(jq -r '.digests.core' .ci-in/arch-artifacts-amd64/arch-meta-amd64.json)"
+          CORE_ARM64="$(jq -r '.digests.core' .ci-in/arch-artifacts-arm64/arch-meta-arm64.json)"
+          AMD64_BYTES="$(crane manifest "ghcr.io/${IMAGE_PREFIX}-core@${CORE_AMD64}" | jq '[.layers[].size] | add')"
+          ARM64_BYTES="$(crane manifest "ghcr.io/${IMAGE_PREFIX}-core@${CORE_ARM64}" | jq '[.layers[].size] | add')"
+          AMD64_MB="$(python3 -c "print(f'{int(${AMD64_BYTES})/1000000:.1f}')")"
+          ARM64_MB="$(python3 -c "print(f'{int(${ARM64_BYTES})/1000000:.1f}')")"
+
+          {
+            echo "date_tag=${DATE_TAG}"
+            echo "sha_tag=${SHA_TAG}"
+            echo "amd64_mb=${AMD64_MB}"
+            echo "arm64_mb=${ARM64_MB}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Attest SLSA Build L3 provenance (harbor-core, GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_PREFIX }}-core
+          subject-digest: ${{ steps.index.outputs.digest_core }}
+          push-to-registry: true
+
+      - name: Attest SLSA Build L3 provenance (harbor-core, Docker Hub)
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.IMAGE_PREFIX }}-core
+          subject-digest: ${{ steps.index.outputs.digest_core }}
+          push-to-registry: true
+      - name: Attest SLSA Build L3 provenance (harbor-portal, GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_PREFIX }}-portal
+          subject-digest: ${{ steps.index.outputs.digest_portal }}
+          push-to-registry: true
+
+      - name: Attest SLSA Build L3 provenance (harbor-portal, Docker Hub)
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.IMAGE_PREFIX }}-portal
+          subject-digest: ${{ steps.index.outputs.digest_portal }}
+          push-to-registry: true
+      - name: Attest SLSA Build L3 provenance (harbor-jobservice, GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_PREFIX }}-jobservice
+          subject-digest: ${{ steps.index.outputs.digest_jobservice }}
+          push-to-registry: true
+
+      - name: Attest SLSA Build L3 provenance (harbor-jobservice, Docker Hub)
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.IMAGE_PREFIX }}-jobservice
+          subject-digest: ${{ steps.index.outputs.digest_jobservice }}
+          push-to-registry: true
+      - name: Attest SLSA Build L3 provenance (harbor-registry, GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_PREFIX }}-registry
+          subject-digest: ${{ steps.index.outputs.digest_registry }}
+          push-to-registry: true
+
+      - name: Attest SLSA Build L3 provenance (harbor-registry, Docker Hub)
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.IMAGE_PREFIX }}-registry
+          subject-digest: ${{ steps.index.outputs.digest_registry }}
+          push-to-registry: true
+      - name: Attest SLSA Build L3 provenance (harbor-registryctl, GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_PREFIX }}-registryctl
+          subject-digest: ${{ steps.index.outputs.digest_registryctl }}
+          push-to-registry: true
+
+      - name: Attest SLSA Build L3 provenance (harbor-registryctl, Docker Hub)
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.IMAGE_PREFIX }}-registryctl
+          subject-digest: ${{ steps.index.outputs.digest_registryctl }}
+          push-to-registry: true
+      - name: Attest SLSA Build L3 provenance (harbor-trivy, GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_PREFIX }}-trivy
+          subject-digest: ${{ steps.index.outputs.digest_trivy }}
+          push-to-registry: true
+
+      - name: Attest SLSA Build L3 provenance (harbor-trivy, Docker Hub)
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.IMAGE_PREFIX }}-trivy
+          subject-digest: ${{ steps.index.outputs.digest_trivy }}
+          push-to-registry: true
+      - name: Attest SLSA Build L3 provenance (harbor-exporter, GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ env.IMAGE_PREFIX }}-exporter
+          subject-digest: ${{ steps.index.outputs.digest_exporter }}
+          push-to-registry: true
+
+      - name: Attest SLSA Build L3 provenance (harbor-exporter, Docker Hub)
+        if: steps.hub_auth.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.IMAGE_PREFIX }}-exporter
+          subject-digest: ${{ steps.index.outputs.digest_exporter }}
+          push-to-registry: true
+
+      - name: Mirror all 7 verified signed digests to GitLab Container Registry
+        shell: bash
+        env:
+          VER: ${{ needs.resolve.outputs.upstream_version }}
+          DATE_TAG: ${{ steps.index.outputs.date_tag }}
+          SHA_TAG: ${{ steps.index.outputs.sha_tag }}
+          D_CORE: ${{ steps.index.outputs.digest_core }}
+          D_PORTAL: ${{ steps.index.outputs.digest_portal }}
+          D_JOBSERVICE: ${{ steps.index.outputs.digest_jobservice }}
+          D_REGISTRY: ${{ steps.index.outputs.digest_registry }}
+          D_REGISTRYCTL: ${{ steps.index.outputs.digest_registryctl }}
+          D_TRIVY: ${{ steps.index.outputs.digest_trivy }}
+          D_EXPORTER: ${{ steps.index.outputs.digest_exporter }}
+          GITLAB_USERNAME: ${{ secrets.GITLAB_USERNAME }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          GITLAB_NAMESPACE: ${{ secrets.GITLAB_NAMESPACE }}
+        run: |
+          set -euo pipefail
+          MAJOR_TAG="${VER%%.*}"
+          TAGS="latest,${MAJOR_TAG},${VER},${DATE_TAG},${SHA_TAG}"
+          bash .github/scripts/mirror-registries.sh \
+            --spec "harbor-core|${D_CORE}|${TAGS}" \
+            --spec "harbor-portal|${D_PORTAL}|${TAGS}" \
+            --spec "harbor-jobservice|${D_JOBSERVICE}|${TAGS}" \
+            --spec "harbor-registry|${D_REGISTRY}|${TAGS}" \
+            --spec "harbor-registryctl|${D_REGISTRYCTL}|${TAGS}" \
+            --spec "harbor-trivy|${D_TRIVY}|${TAGS}" \
+            --spec "harbor-exporter|${D_EXPORTER}|${TAGS}"
+
+      - name: Prepare release assets, checksums, and Cosign blob signature
+        shell: bash
+        env:
+          TAG: ${{ steps.index.outputs.date_tag }}
+          VER: ${{ needs.resolve.outputs.upstream_version }}
+          D_CORE: ${{ steps.index.outputs.digest_core }}
+          D_PORTAL: ${{ steps.index.outputs.digest_portal }}
+          D_JOBSERVICE: ${{ steps.index.outputs.digest_jobservice }}
+          D_REGISTRY: ${{ steps.index.outputs.digest_registry }}
+          D_REGISTRYCTL: ${{ steps.index.outputs.digest_registryctl }}
+          D_TRIVY: ${{ steps.index.outputs.digest_trivy }}
+          D_EXPORTER: ${{ steps.index.outputs.digest_exporter }}
+        run: |
+          set -euo pipefail
+          mkdir -p .rel
+          cp .ci-in/arch-artifacts-amd64/sbom-core-amd64.spdx.json .rel/
+          cp .ci-in/arch-artifacts-amd64/sbom-core-amd64.cdx.json .rel/
+          cp .ci-in/arch-artifacts-arm64/sbom-core-arm64.spdx.json .rel/
+          cp .ci-in/arch-artifacts-arm64/sbom-core-arm64.cdx.json .rel/
+          DEBIAN_VER="$(jq -r '.debian_version' .ci-in/arch-artifacts-amd64/arch-meta-amd64.json)"
+          (
+            cd .rel
+            {
+              echo "# Harbor 7-Component Multi-Arch OCI Digests (Docker Hub == GHCR == GitLab)"
+              echo "${D_CORE}  ghcr.io/${IMAGE_PREFIX}-core:${TAG}"
+              echo "${D_PORTAL}  ghcr.io/${IMAGE_PREFIX}-portal:${TAG}"
+              echo "${D_JOBSERVICE}  ghcr.io/${IMAGE_PREFIX}-jobservice:${TAG}"
+              echo "${D_REGISTRY}  ghcr.io/${IMAGE_PREFIX}-registry:${TAG}"
+              echo "${D_REGISTRYCTL}  ghcr.io/${IMAGE_PREFIX}-registryctl:${TAG}"
+              echo "${D_TRIVY}  ghcr.io/${IMAGE_PREFIX}-trivy:${TAG}"
+              echo "${D_EXPORTER}  ghcr.io/${IMAGE_PREFIX}-exporter:${TAG}"
+              echo "# SBOM SHA-256 checksums"
+              sha256sum sbom-*.json
+            } > checksums.txt
+            cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
+          )
+          cat > .rel/notes.md <<EOF
+          ## Harbor ${VER} 7-Image Stack (${TAG})
+
+          Maintained by **Daniel G. Cosenza from FNX Labs**.
+
+          - **Harbor:** \`${VER}\` on Debian \`${DEBIAN_VER}\` (\`trixie-slim\`, \`linux/amd64\` + \`linux/arm64\`)
+          - **Published OCI images (identical digests across Docker Hub, GHCR & GitLab):**
+            - \`dgcosenza/harbor-core@${D_CORE}\`
+            - \`dgcosenza/harbor-portal@${D_PORTAL}\`
+            - \`dgcosenza/harbor-jobservice@${D_JOBSERVICE}\`
+            - \`dgcosenza/harbor-registry@${D_REGISTRY}\`
+            - \`dgcosenza/harbor-registryctl@${D_REGISTRYCTL}\`
+            - \`dgcosenza/harbor-trivy@${D_TRIVY}\`
+            - \`dgcosenza/harbor-exporter@${D_EXPORTER}\`
+          EOF
+
+      - name: Attest SLSA Build L3 provenance (release checksums)
+        id: attest_release
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: '.rel/checksums.txt'
+
+      - name: Publish signed GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.index.outputs.date_tag }}
+          VER: ${{ needs.resolve.outputs.upstream_version }}
+          BUNDLE_PATH: ${{ steps.attest_release.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE_PATH" .rel/checksums.txt.intoto.jsonl
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "Harbor ${VER} (${TAG})" --notes-file .rel/notes.md
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber \
+              .rel/checksums.txt .rel/checksums.txt.sigstore.json .rel/checksums.txt.intoto.jsonl \
+              .rel/sbom-core-amd64.spdx.json .rel/sbom-core-amd64.cdx.json \
+              .rel/sbom-core-arm64.spdx.json .rel/sbom-core-arm64.cdx.json
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
+              --title "Harbor ${VER} (${TAG})" \
+              --notes-file .rel/notes.md \
+              .rel/checksums.txt .rel/checksums.txt.sigstore.json .rel/checksums.txt.intoto.jsonl \
+              .rel/sbom-core-amd64.spdx.json .rel/sbom-core-amd64.cdx.json \
+              .rel/sbom-core-arm64.spdx.json .rel/sbom-core-arm64.cdx.json
+          fi
+
+      - name: Build updated versions metadata (with 7 target_digests)
+        shell: bash
+        env:
+          D_CORE: ${{ steps.index.outputs.digest_core }}
+          D_PORTAL: ${{ steps.index.outputs.digest_portal }}
+          D_JOBSERVICE: ${{ steps.index.outputs.digest_jobservice }}
+          D_REGISTRY: ${{ steps.index.outputs.digest_registry }}
+          D_REGISTRYCTL: ${{ steps.index.outputs.digest_registryctl }}
+          D_TRIVY: ${{ steps.index.outputs.digest_trivy }}
+          D_EXPORTER: ${{ steps.index.outputs.digest_exporter }}
+          AMD64_MB: ${{ steps.index.outputs.amd64_mb }}
+          ARM64_MB: ${{ steps.index.outputs.arm64_mb }}
+          HUB_ENABLED: ${{ steps.hub_auth.outputs.enabled }}
+          RESOLVED_UPSTREAM_VERSION: ${{ needs.resolve.outputs.upstream_version }}
+          RESOLVED_TRIVY_VERSION: ${{ needs.resolve.outputs.trivy_version }}
+          RESOLVED_BASE_DIGEST: ${{ needs.resolve.outputs.base_digest }}
+          RESOLVED_BUILD_DATE_ISO: ${{ needs.resolve.outputs.build_date_iso }}
+          RESOLVED_CREATED: ${{ needs.resolve.outputs.created }}
+        run: |
+          set -euo pipefail
+          DEBIAN_VER="$(jq -r '.debian_version' .ci-in/arch-artifacts-amd64/arch-meta-amd64.json)"
+          HUB_REF=""
+          [ "$HUB_ENABLED" = "true" ] && HUB_REF="${IMAGE_PREFIX}-core@${D_CORE}"
+          GHCR_REF="ghcr.io/${IMAGE_PREFIX}-core@${D_CORE}"
+
+          if [ -f .ci-in/upstream-changes/upstream-changes.md ]; then
+            cp .ci-in/upstream-changes/upstream-changes.md upstream-changes.md
+          else
+            : > upstream-changes.md
+          fi
+          cp .ci-in/arch-artifacts-amd64/cve-diff-amd64.json cve-diff.json
+
+          jq -n \
+            --arg image "${IMAGE_PREFIX}-core" \
+            --arg upstream_name "goharbor/harbor" \
+            --arg upstream_license "Apache-2.0" \
+            --arg upstream_version "${RESOLVED_UPSTREAM_VERSION}" \
+            --arg trivy_version "${RESOLVED_TRIVY_VERSION}" \
+            --arg debian_version "${DEBIAN_VER}" \
+            --arg base_digest "${RESOLVED_BASE_DIGEST}" \
+            --arg build_date "${RESOLVED_BUILD_DATE_ISO}" \
+            --arg built_at_utc "${RESOLVED_CREATED}" \
+            --arg image_digest "${HUB_REF}" \
+            --arg ghcr_digest "${GHCR_REF}" \
+            --arg d_core "${HUB_REF}" \
+            --arg d_portal "${D_PORTAL}" \
+            --arg d_jobservice "${D_JOBSERVICE}" \
+            --arg d_registry "${D_REGISTRY}" \
+            --arg d_registryctl "${D_REGISTRYCTL}" \
+            --arg d_trivy "${D_TRIVY}" \
+            --arg d_exporter "${D_EXPORTER}" \
+            --arg amd64_mb "${AMD64_MB}" \
+            --arg arm64_mb "${ARM64_MB}" \
+            --slurpfile cve cve-diff.json \
+            '{
+              image: $image,
+              upstream_name: $upstream_name,
+              upstream_license: $upstream_license,
+              packaging_license: "MIT",
+              upstream_version: $upstream_version,
+              changelog_version: $upstream_version,
+              architectures: ["linux/amd64", "linux/arm64"],
+              sizes_mb: { amd64: $amd64_mb, arm64: $arm64_mb },
+              signed: true,
+              slsa_provenance: true,
+              components: {
+                "Harbor": $upstream_version,
+                "Targets": "core, portal, jobservice, registry, registryctl, trivy, exporter",
+                "Trivy": $trivy_version,
+                "Base OS": ("Debian " + $debian_version + " (trixie-slim)")
+              },
+              target_digests: {
+                core: $d_core,
+                portal: $d_portal,
+                jobservice: $d_jobservice,
+                registry: $d_registry,
+                registryctl: $d_registryctl,
+                trivy: $d_trivy,
+                exporter: $d_exporter
+              },
+              base_image: "debian:trixie-slim",
+              base_digest: $base_digest,
+              debian_version: $debian_version,
+              build_date: $build_date,
+              built_at_utc: $built_at_utc,
+              image_digest: $image_digest,
+              ghcr_digest: $ghcr_digest,
+              fixable_critical_high: ($cve[0].fixable_critical_high // 0),
+              unfixed_cves: ($cve[0].unfixed_cves // [])
+            }' > versions-new.json
+
+      - name: Upload release metadata artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-metadata
+          path: |
+            versions-new.json
+            upstream-changes.md
+            cve-diff.json
+          retention-days: 90
+
+  update-docs:
+    name: Update docs and sync Docker Hub overviews (all 7 images)
+    needs: publish
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      checks: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download release metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-metadata
+          path: .ci-meta
+
+      - name: Update versions.json, README.md, and CHANGELOG.md
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/update-docs.py \
+            .ci-meta/versions-new.json \
+            .ci-meta/upstream-changes.md \
+            .ci-meta/cve-diff.json
+          rm -rf .ci-meta
+          .github/scripts/public-check.sh
+
+      - name: Commit docs and push temp branch
+        id: docs_commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain versions.json README.md CHANGELOG.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add versions.json README.md CHANGELOG.md
+            git commit -m "chore(docs): update daily build metadata and changelog [skip ci]"
+            SHA="$(git rev-parse HEAD)"
+            TMPBRANCH="tmp/docs-${GITHUB_RUN_ID}"
+            git branch "$TMPBRANCH"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git push origin "$TMPBRANCH"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+            echo "tmpbranch=${TMPBRANCH}" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Gitleaks
+        if: steps.docs_commit.outputs.changed == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="8.30.1"
+          SHA="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          curl -fsSLo /tmp/gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${VER}/gitleaks_${VER}_linux_x64.tar.gz"
+          echo "${SHA}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          rm -f /tmp/gitleaks /tmp/gitleaks.tar.gz
+
+      - name: Run required public content check
+        id: public_check
+        if: always() && steps.docs_commit.outputs.changed == 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          PR_TEXT: ""
+        run: .github/scripts/public-check.sh 2>&1 | tee /tmp/public-check.txt
+
+      - name: Run required Hadolint lint
+        id: hadolint_check
+        if: always() && steps.docs_commit.outputs.changed == 'true'
+        continue-on-error: true
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          config: .hadolint.yaml
+          failure-threshold: warning
+
+      - name: Run required Gitleaks scan
+        id: gitleaks_check
+        if: always() && steps.docs_commit.outputs.changed == 'true'
+        continue-on-error: true
+        shell: bash
+        run: gitleaks git --verbose --redact --no-banner 2>&1 | tee /tmp/gitleaks-check.txt
+
+      - name: Report required checks and push docs to main
+        if: always() && steps.docs_commit.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.docs_commit.outputs.sha }}
+          TMPBRANCH: ${{ steps.docs_commit.outputs.tmpbranch }}
+          PUBLIC_OUTCOME: ${{ steps.public_check.outcome }}
+          HADOLINT_OUTCOME: ${{ steps.hadolint_check.outcome }}
+          GITLEAKS_OUTCOME: ${{ steps.gitleaks_check.outcome }}
+        run: |
+          set -euo pipefail
+          post_check() {
+            local ctx="$1" outcome="$2"
+            local conclusion="success"
+            [ "$outcome" = "success" ] || conclusion="failure"
+            jq -n --arg name "$ctx" --arg head_sha "$SHA" --arg conclusion "$conclusion" \
+              '{name:$name, head_sha:$head_sha, status:"completed", conclusion:$conclusion}' \
+              > /tmp/check-run.json
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/check-runs" --input /tmp/check-run.json >/dev/null
+          }
+          post_check "Public content check" "$PUBLIC_OUTCOME"
+          post_check "Hadolint Dockerfile lint" "$HADOLINT_OUTCOME"
+          post_check "Gitleaks secret scan" "$GITLEAKS_OUTCOME"
+          if [ "$PUBLIC_OUTCOME" != "success" ] || [ "$HADOLINT_OUTCOME" != "success" ] || [ "$GITLEAKS_OUTCOME" != "success" ]; then
+            git push origin --delete "$TMPBRANCH" || true
+            exit 1
+          fi
+          git push origin "${TMPBRANCH}:main"
+          git push origin --delete "$TMPBRANCH" || true
+
+      - name: Check Docker Hub sync credentials
+        id: hub_sync
+        shell: bash
+        env:
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
+            DESC="$(tr -d '\r\n' < DOCKERHUB_SHORT_DESCRIPTION)"
+            test "${#DESC}" -le 100
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "short_desc=${DESC}" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync Docker Hub overview (harbor-core)
+        if: steps.hub_sync.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_PREFIX }}-core
+          short-description: ${{ steps.hub_sync.outputs.short_desc }}
+          readme-filepath: ./README.md
+      - name: Sync Docker Hub overview (harbor-portal)
+        if: steps.hub_sync.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_PREFIX }}-portal
+          short-description: ${{ steps.hub_sync.outputs.short_desc }}
+          readme-filepath: ./README.md
+      - name: Sync Docker Hub overview (harbor-jobservice)
+        if: steps.hub_sync.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_PREFIX }}-jobservice
+          short-description: ${{ steps.hub_sync.outputs.short_desc }}
+          readme-filepath: ./README.md
+      - name: Sync Docker Hub overview (harbor-registry)
+        if: steps.hub_sync.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_PREFIX }}-registry
+          short-description: ${{ steps.hub_sync.outputs.short_desc }}
+          readme-filepath: ./README.md
+      - name: Sync Docker Hub overview (harbor-registryctl)
+        if: steps.hub_sync.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_PREFIX }}-registryctl
+          short-description: ${{ steps.hub_sync.outputs.short_desc }}
+          readme-filepath: ./README.md
+      - name: Sync Docker Hub overview (harbor-trivy)
+        if: steps.hub_sync.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_PREFIX }}-trivy
+          short-description: ${{ steps.hub_sync.outputs.short_desc }}
+          readme-filepath: ./README.md
+      - name: Sync Docker Hub overview (harbor-exporter)
+        if: steps.hub_sync.outputs.enabled == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE_PREFIX }}-exporter
+          short-description: ${{ steps.hub_sync.outputs.short_desc }}
+          readme-filepath: ./README.md
+
+  alert-on-status:
+    name: Manage CI failure alert issue
+    needs: [public-check, hadolint, gitleaks, resolve, build-test-scan, publish, update-docs]
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open/update or auto-close ci-failure issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RES_PUBLIC: ${{ needs.public-check.result }}
+          RES_HADOLINT: ${{ needs.hadolint.result }}
+          RES_GITLEAKS: ${{ needs.gitleaks.result }}
+          RES_RESOLVE: ${{ needs.resolve.result }}
+          RES_BUILD: ${{ needs.build-test-scan.result }}
+          RES_PUBLISH: ${{ needs.publish.result }}
+          RES_DOCS: ${{ needs.update-docs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          FAILED=()
+          [ "$RES_PUBLIC" != "success" ] && FAILED+=("public-check (${RES_PUBLIC})")
+          [ "$RES_HADOLINT" != "success" ] && FAILED+=("hadolint (${RES_HADOLINT})")
+          [ "$RES_GITLEAKS" != "success" ] && FAILED+=("gitleaks (${RES_GITLEAKS})")
+          [ "$RES_RESOLVE" != "success" ] && FAILED+=("resolve (${RES_RESOLVE})")
+          [ "$RES_BUILD" != "success" ] && FAILED+=("build-test-scan (${RES_BUILD})")
+          [ "$RES_PUBLISH" != "success" ] && FAILED+=("publish (${RES_PUBLISH})")
+          [ "$RES_DOCS" != "success" ] && FAILED+=("update-docs (${RES_DOCS})")
+          OPEN_ISSUE="$(gh issue list -R "$GITHUB_REPOSITORY" --label ci-failure --state open --json number --jq '.[0].number // empty')"
+          if [ "${#FAILED[@]}" -gt 0 ]; then
+            gh label create ci-failure --repo "$GITHUB_REPOSITORY" --color B60205 --force >/dev/null 2>&1 || true
+            FAIL_LIST="$(IFS=', '; echo "${FAILED[*]}")"
+            if [ -n "$OPEN_ISSUE" ]; then
+              gh issue comment "$OPEN_ISSUE" -R "$GITHUB_REPOSITORY" --body "Latest failing run: ${RUN_URL} (${FAIL_LIST})."
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" --label ci-failure --title "Daily build failed: ${FAIL_LIST}" --body "Run: ${RUN_URL}"
+            fi
+          elif [ -n "$OPEN_ISSUE" ]; then
+            gh issue comment "$OPEN_ISSUE" -R "$GITHUB_REPOSITORY" --body "Recovered on ${RUN_URL}. Closing automatically."
+            gh issue close "$OPEN_ISSUE" -R "$GITHUB_REPOSITORY"
+          fi
