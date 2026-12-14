@@ -58,6 +58,7 @@ RUN set -eux; \
         -f /src/api/v2.0/swagger.yaml \
         -A harbor \
         --target /src/src/server/v2.0; \
+    go mod edit -replace=github.com/docker/distribution=github.com/distribution/distribution@v2.8.4-0.20260923142519-db037680f2ac+incompatible; \
     go get \
         golang.org/x/net@latest \
         golang.org/x/crypto@latest \
@@ -66,7 +67,7 @@ RUN set -eux; \
         github.com/Azure/go-ntlmssp@latest \
         github.com/klauspost/compress@latest \
         github.com/gorilla/csrf@latest \
-        github.com/distribution/distribution@db037680f2ac \
+        github.com/distribution/distribution@v2.8.4-0.20260923142519-db037680f2ac+incompatible \
         helm.sh/helm/v3@latest \
         go.opentelemetry.io/otel@latest \
         go.opentelemetry.io/otel/sdk@latest \
@@ -79,10 +80,10 @@ RUN set -eux; \
     COMMIT="$(git -C /src rev-parse --short HEAD)"; \
     LDFLAGS="-s -w -X github.com/goharbor/harbor/src/pkg/version.ReleaseVersion=v${HARBOR_VERSION} -X github.com/goharbor/harbor/src/pkg/version.GitCommit=${COMMIT}"; \
     install -d /out/bin /out/core /out/notices; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_core ./core; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_jobservice ./jobservice; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_registryctl ./registryctl; \
-    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_exporter ./cmd/exporter; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_core ./core; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_jobservice ./jobservice; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_registryctl ./registryctl; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -buildvcs=false -trimpath -ldflags="${LDFLAGS}" -o /out/bin/harbor_exporter ./cmd/exporter; \
     cp -a /src/src/core/views /out/core/views; \
     cp -a /src/make/migrations /out/core/migrations; \
     cp -a /src/icons /out/core/icons; \
@@ -107,11 +108,12 @@ RUN set -eux; \
         golang.org/x/crypto@latest \
         golang.org/x/sys@latest \
         golang.org/x/oauth2@latest \
+        github.com/miekg/dns@latest \
         google.golang.org/grpc@latest; \
     go mod tidy; \
     install -d /out /out/notices; \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
-        go build -trimpath -tags "include_oss include_gcs" -ldflags="-s -w" -o /out/registry ./cmd/registry; \
+        go build -buildvcs=false -trimpath -tags "include_oss include_gcs" -ldflags="-s -w" -o /out/registry ./cmd/registry; \
     install -m 0644 /src/LICENSE /out/notices/DISTRIBUTION-LICENSE
 
 # ---- Shared Builder 3: Harbor Trivy Scanner Adapter + verified Trivy -------
@@ -146,19 +148,19 @@ RUN set -eux; \
     go mod tidy; \
     install -d /out /out/notices; \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
-        go build -trimpath -ldflags="-s -w -X main.version=${SCANNER_TRIVY_VERSION}" -o /out/scanner-trivy ./cmd/scanner-trivy; \
-    install -m 0644 /src/LICENSE /out/notices/SCANNER-TRIVY-LICENSE; \
-    case "${TARGETARCH}" in \
-        amd64) T_ARCH="64bit"; T_SHA="${TRIVY_SHA256_AMD64}" ;; \
-        arm64) T_ARCH="ARM64"; T_SHA="${TRIVY_SHA256_ARM64}" ;; \
-        *) echo "Unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSLo /tmp/trivy.tar.gz \
-        "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${T_ARCH}.tar.gz"; \
-    printf '%s  /tmp/trivy.tar.gz\n' "${T_SHA}" | sha256sum -c -; \
-    tar -xzf /tmp/trivy.tar.gz -C /tmp trivy; \
-    install -m 0755 /tmp/trivy /out/trivy; \
-    rm -f /tmp/trivy /tmp/trivy.tar.gz
+        go build -buildvcs=false -trimpath -ldflags="-s -w -X main.version=${SCANNER_TRIVY_VERSION}" -o /out/scanner-trivy ./cmd/scanner-trivy; \
+    install -m 0644 /src/LICENSE /out/notices/SCANNER-TRIVY-LICENSE
+
+WORKDIR /src-trivy
+
+# hadolint ignore=DL3062
+RUN set -eux; \
+    git clone --depth 1 --branch "v${TRIVY_VERSION}" https://github.com/aquasecurity/trivy.git /src-trivy; \
+    go get golang.org/x/net@latest golang.org/x/crypto@latest golang.org/x/sys@latest; \
+    go mod tidy; \
+    CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
+        go build -buildvcs=false -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=${TRIVY_VERSION}" -o /out/trivy ./cmd/trivy; \
+    install -m 0644 /src-trivy/LICENSE /out/notices/TRIVY-LICENSE
 
 # ---- Shared Builder 4: Harbor Portal Angular UI + Swagger UI ---------------
 FROM ${NODE_BASE} AS portal-builder
