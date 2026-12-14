@@ -118,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           api() {
-            curl -fsSL \
+            curl -fsSL --retry 3 \
               -H 'Accept: application/vnd.github+json' \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H 'X-GitHub-Api-Version: 2022-11-28' \
@@ -141,17 +141,19 @@ jobs:
           TRIVY_SHA_ARM64="$(printf '%s\n' "$TRIVY_SUMS" | awk '/Linux-ARM64\.tar\.gz$/ {print $1; exit}')"
           test "${#TRIVY_SHA_AMD64}" -eq 64 && test "${#TRIVY_SHA_ARM64}" -eq 64
 
-          BASE_DIGEST="$(curl -fsSL "https://hub.docker.com/v2/repositories/library/debian/tags/trixie-slim" | jq -r '.digest // empty')"
-          DEBIAN_BASE="debian:trixie-slim"
-          [ -n "$BASE_DIGEST" ] && DEBIAN_BASE="${DEBIAN_BASE}@${BASE_DIGEST}"
+          BASE_DIGEST="$(curl -fsSL --retry 3 "https://hub.docker.com/v2/repositories/library/debian/tags/trixie-slim" 2>/dev/null | jq -r '.digest // empty' || true)"
+          DEBIAN_BASE="$(awk -F= '/^ARG DEBIAN_BASE=/{print $2; exit}' Dockerfile)"
+          [ -n "$BASE_DIGEST" ] && DEBIAN_BASE="debian:trixie-slim@${BASE_DIGEST}"
 
-          GO_TAG_LINE="$(curl -fsSL "https://hub.docker.com/v2/repositories/library/golang/tags/?page_size=20&name=trixie" \
-            | jq -r '[.results[] | select(.name | test("^1\\.[0-9]+\\.[0-9]+-trixie$"))][0] | "\(.name)@\(.digest)"')"
-          GO_BASE="golang:${GO_TAG_LINE}"
+          GO_TAG_LINE="$(curl -fsSL --retry 3 "https://hub.docker.com/v2/repositories/library/golang/tags/?page_size=20&name=trixie" 2>/dev/null \
+            | jq -r '[.results[] | select(.name | test("^1\\.[0-9]+\\.[0-9]+-trixie$"))][0] | select(.) | "\(.name)@\(.digest)"' || true)"
+          GO_BASE="$(awk -F= '/^ARG GO_BASE=/{print $2; exit}' Dockerfile)"
+          [ -n "$GO_TAG_LINE" ] && GO_BASE="golang:${GO_TAG_LINE}"
 
-          NODE_TAG_LINE="$(curl -fsSL "https://hub.docker.com/v2/repositories/library/node/tags/?page_size=20&name=trixie-slim" \
-            | jq -r '[.results[] | select(.name | test("^24\\.[0-9]+\\.[0-9]+-trixie-slim$"))][0] | "\(.name)@\(.digest)"')"
-          NODE_BASE="node:${NODE_TAG_LINE}"
+          NODE_TAG_LINE="$(curl -fsSL --retry 3 "https://hub.docker.com/v2/repositories/library/node/tags/?page_size=20&name=trixie-slim" 2>/dev/null \
+            | jq -r '[.results[] | select(.name | test("^24\\.[0-9]+\\.[0-9]+-trixie-slim$"))][0] | select(.) | "\(.name)@\(.digest)"' || true)"
+          NODE_BASE="$(awk -F= '/^ARG NODE_BASE=/{print $2; exit}' Dockerfile)"
+          [ -n "$NODE_TAG_LINE" ] && NODE_BASE="node:${NODE_TAG_LINE}"
 
           : > upstream-changes.md
           OLD_VER="$(jq -r '.upstream_version // ""' versions.json 2>/dev/null || true)"
