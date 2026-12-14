@@ -48,6 +48,16 @@ WORKDIR /src/src
 
 # hadolint ignore=DL3062
 RUN set -eux; \
+    GOBIN=/usr/local/bin go install github.com/go-swagger/go-swagger/cmd/swagger@v0.33.1; \
+    swagger generate server \
+        --template-dir=/src/tools/swagger/templates \
+        --exclude-main \
+        --additional-initialism=CVE \
+        --additional-initialism=GC \
+        --additional-initialism=OIDC \
+        -f /src/api/v2.0/swagger.yaml \
+        -A harbor \
+        --target /src/src/server/v2.0; \
     go get golang.org/x/net@latest golang.org/x/crypto@latest golang.org/x/sys@latest; \
     go mod tidy; \
     COMMIT="$(git -C /src rev-parse --short HEAD)"; \
