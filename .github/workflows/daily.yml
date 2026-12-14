@@ -425,6 +425,7 @@ jobs:
           CI: 'true'
         run: |
           set -euo pipefail
+          GRYPE_FAILED=0
           for t in core portal jobservice registry registryctl trivy exporter; do
             IMG="${IMAGE_PREFIX}-${t}:ci-candidate-${ARCH}"
             echo "==> Dive gate: ${IMG}"
@@ -433,8 +434,11 @@ jobs:
             syft "docker:${IMG}" -o "spdx-json=sbom-${t}-${ARCH}.spdx.json"
             syft "docker:${IMG}" -o "cyclonedx-json=sbom-${t}-${ARCH}.cdx.json"
             echo "==> Grype HARD GATE: ${IMG}"
-            grype "sbom:sbom-${t}-${ARCH}.spdx.json" --only-fixed --fail-on negligible -o table | tee "grype-report-${t}-${ARCH}.txt"
+            if ! grype "sbom:sbom-${t}-${ARCH}.spdx.json" --only-fixed --fail-on negligible -o table | tee "grype-report-${t}-${ARCH}.txt"; then
+              GRYPE_FAILED=1
+            fi
           done
+          test "${GRYPE_FAILED}" -eq 0
 
       - name: Scan harbor-core with Trivy — informational table & JSON (${{ matrix.arch }})
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

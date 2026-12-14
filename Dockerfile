@@ -58,7 +58,23 @@ RUN set -eux; \
         -f /src/api/v2.0/swagger.yaml \
         -A harbor \
         --target /src/src/server/v2.0; \
-    go get golang.org/x/net@latest golang.org/x/crypto@latest golang.org/x/sys@latest; \
+    go get \
+        golang.org/x/net@latest \
+        golang.org/x/crypto@latest \
+        golang.org/x/sys@latest \
+        golang.org/x/oauth2@latest \
+        github.com/Azure/go-ntlmssp@latest \
+        github.com/klauspost/compress@latest \
+        github.com/gorilla/csrf@latest \
+        github.com/distribution/distribution@db037680f2ac \
+        helm.sh/helm/v3@latest \
+        go.opentelemetry.io/otel@latest \
+        go.opentelemetry.io/otel/sdk@latest \
+        go.opentelemetry.io/otel/trace@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@latest \
+        google.golang.org/grpc@latest; \
     go mod tidy; \
     COMMIT="$(git -C /src rev-parse --short HEAD)"; \
     LDFLAGS="-s -w -X github.com/goharbor/harbor/src/pkg/version.ReleaseVersion=v${HARBOR_VERSION} -X github.com/goharbor/harbor/src/pkg/version.GitCommit=${COMMIT}"; \
@@ -86,7 +102,12 @@ WORKDIR /src
 # hadolint ignore=DL3062
 RUN set -eux; \
     git clone --depth 1 --branch "${DISTRIBUTION_TAG}" https://github.com/goharbor/distribution.git /src; \
-    go get golang.org/x/net@latest golang.org/x/crypto@latest golang.org/x/sys@latest; \
+    go get \
+        golang.org/x/net@latest \
+        golang.org/x/crypto@latest \
+        golang.org/x/sys@latest \
+        golang.org/x/oauth2@latest \
+        google.golang.org/grpc@latest; \
     go mod tidy; \
     install -d /out /out/notices; \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
@@ -110,7 +131,18 @@ WORKDIR /src
 # hadolint ignore=DL3062
 RUN set -eux; \
     git clone --depth 1 --branch "v${SCANNER_TRIVY_VERSION}" https://github.com/goharbor/harbor-scanner-trivy.git /src; \
-    go get golang.org/x/net@latest golang.org/x/crypto@latest golang.org/x/sys@latest; \
+    go get \
+        golang.org/x/net@latest \
+        golang.org/x/crypto@latest \
+        golang.org/x/sys@latest \
+        github.com/klauspost/compress@latest \
+        github.com/sirupsen/logrus@latest \
+        github.com/redis/go-redis/v9@latest \
+        github.com/docker/distribution@latest \
+        go.opentelemetry.io/otel@latest \
+        go.opentelemetry.io/otel/metric@latest \
+        go.opentelemetry.io/otel/trace@latest \
+        google.golang.org/grpc@latest; \
     go mod tidy; \
     install -d /out /out/notices; \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
