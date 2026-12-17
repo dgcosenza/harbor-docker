@@ -66,14 +66,14 @@ A source-built, multi-arch, rootless **Debian 13 (`trixie-slim`)** 7-image conta
 | Base OS | `Debian 13.8 (trixie-slim)` |
 | Architectures | `linux/amd64, linux/arm64` |
 | Compressed size (per arch) | `amd64: 61.8 MB, arm64: 59.5 MB` |
-| Last verified build (UTC) | `2026-12-15` |
-| Published multi-arch digest | `dgcosenza/harbor-core@sha256:fa6793492d92d40d2087a44323609836a7e561f5b6dfdbdb9c1a0582ac30830c` |
-| GHCR mirror | `ghcr.io/dgcosenza/harbor-core@sha256:fa6793492d92d40d2087a44323609836a7e561f5b6dfdbdb9c1a0582ac30830c` |
-| GitLab mirror | `registry.gitlab.com/dgcosenza/containers/harbor-core@sha256:fa6793492d92d40d2087a44323609836a7e561f5b6dfdbdb9c1a0582ac30830c` |
+| Last verified build (UTC) | `2026-12-17` |
+| Published multi-arch digest | `dgcosenza/harbor-core@sha256:39687bff59bfdedda0e018f7508b6ddc931343f24b35a0991a67f89d2c98cd4d` |
+| GHCR mirror | `ghcr.io/dgcosenza/harbor-core@sha256:39687bff59bfdedda0e018f7508b6ddc931343f24b35a0991a67f89d2c98cd4d` |
+| GitLab mirror | `registry.gitlab.com/dgcosenza/containers/harbor-core@sha256:39687bff59bfdedda0e018f7508b6ddc931343f24b35a0991a67f89d2c98cd4d` |
 | Supply chain | Cosign OIDC signed + SPDX & CycloneDX SBOM attestations + SLSA Build L3 provenance |
-| Security gate (Trivy + Grype on SBOM) | **0 fixable findings of any severity** (13 upstream-unfixed) |
+| Security gate (Trivy + Grype on SBOM) | **0 fixable findings of any severity** (16 upstream-unfixed) |
 
-Currently tracked upstream-unfixed findings (no fix released): `CVE-2025-69720`, `CVE-2026-119373`, `CVE-2026-119374`, `CVE-2026-119379`, `CVE-2026-12064`, `CVE-2026-16742`, `CVE-2026-54369`, `CVE-2026-76642`, `CVE-2026-78408`, `CVE-2026-78409` (+3 more in CI artifacts).
+Currently tracked upstream-unfixed findings (no fix released): `CVE-2025-69720`, `CVE-2026-119373`, `CVE-2026-119374`, `CVE-2026-119379`, `CVE-2026-119586`, `CVE-2026-12064`, `CVE-2026-137717`, `CVE-2026-16742`, `CVE-2026-54369`, `CVE-2026-76642` (+6 more in CI artifacts).
 <!-- versions:end -->
 
 ---
