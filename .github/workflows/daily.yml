@@ -242,6 +242,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -263,6 +264,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -284,6 +286,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -305,6 +308,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -326,6 +330,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -347,6 +352,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -368,6 +374,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -573,6 +580,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -596,6 +604,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -619,6 +628,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -642,6 +652,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -665,6 +676,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -688,6 +700,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}
@@ -711,6 +724,7 @@ jobs:
             TRIVY_VERSION=${{ needs.resolve.outputs.trivy_version }}
             TRIVY_SHA256_AMD64=${{ needs.resolve.outputs.trivy_sha_amd64 }}
             TRIVY_SHA256_ARM64=${{ needs.resolve.outputs.trivy_sha_arm64 }}
+            BUILD_DATE=${{ needs.resolve.outputs.build_date }}
             IMAGE_CREATED=${{ needs.resolve.outputs.created }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_SOURCE=https://github.com/${{ github.repository }}

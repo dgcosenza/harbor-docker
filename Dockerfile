@@ -25,6 +25,7 @@ ARG TRIVY_VERSION=0.77.0
 ARG TRIVY_SHA256_AMD64=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 ARG TRIVY_SHA256_ARM64=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
 
+ARG BUILD_DATE=""
 ARG IMAGE_CREATED=""
 ARG IMAGE_REVISION=""
 ARG IMAGE_SOURCE="https://github.com/dgcosenza/harbor-docker"
@@ -197,8 +198,10 @@ FROM ${DEBIAN_BASE} AS harbor-os-base
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG DEBIAN_FRONTEND=noninteractive
+ARG BUILD_DATE
 
 RUN set -eux; \
+    : "${BUILD_DATE}"; \
     apt-get update; \
     apt-get -y --no-install-recommends upgrade; \
     apt-get install -y --no-install-recommends \
@@ -252,7 +255,9 @@ LABEL org.opencontainers.image.title="Harbor Core (Debian 13)" \
 FROM ${DEBIAN_BASE} AS portal-root
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG DEBIAN_FRONTEND=noninteractive
+ARG BUILD_DATE
 RUN set -eux; \
+    : "${BUILD_DATE}"; \
     apt-get update; \
     apt-get -y --no-install-recommends upgrade; \
     apt-get install -y --no-install-recommends ca-certificates curl nginx-light tini tzdata; \
@@ -404,7 +409,9 @@ LABEL org.opencontainers.image.title="Harbor Registryctl (Debian 13)" \
 FROM ${DEBIAN_BASE} AS trivy-root
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG DEBIAN_FRONTEND=noninteractive
+ARG BUILD_DATE
 RUN set -eux; \
+    : "${BUILD_DATE}"; \
     apt-get update; \
     apt-get -y --no-install-recommends upgrade; \
     apt-get install -y --no-install-recommends ca-certificates curl tini tzdata; \
