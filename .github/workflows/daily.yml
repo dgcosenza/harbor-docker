@@ -2,10 +2,23 @@ name: Daily Harbor 7-image stack
 
 on:
   schedule:
-    - cron: '40 7 * * *'
+    - cron: '13 2 * * *'
   push:
     branches:
       - main
+    paths-ignore:
+      - 'README.md'
+      - 'SECURITY.md'
+      - 'RETENTION.md'
+      - 'LICENSE'
+      - 'CHANGELOG.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/gitleaks.yml'
+      - '.github/workflows/public-check.yml'
+      - '.github/workflows/scorecard.yml'
+      - '.github/workflows/static-security.yml'
+      - '.github/workflows/retention.yml'
   pull_request:
     branches:
       - main
@@ -222,6 +235,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: |
+            image=mirror.gcr.io/moby/buildkit:buildx-stable-1
 
       - name: Build harbor-core (${{ matrix.platform }})
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -838,6 +854,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: |
+            image=mirror.gcr.io/moby/buildkit:buildx-stable-1
 
       - name: Install verified crane
         shell: bash
@@ -889,11 +908,33 @@ jobs:
           HUB_ENABLED: ${{ steps.hub_auth.outputs.enabled }}
         run: |
           set -euo pipefail
-          cosign_retry() {
-            local _a
-            for _a in 1 2 3; do
+          registry_retry() {
+            local _a _delay
+            for _a in 1 2 3 4; do
               "$@" && return 0
-              sleep 5
+              case "$_a" in
+                1) _delay=15 ;;
+                2) _delay=45 ;;
+                3) _delay=90 ;;
+                *) return 1 ;;
+              esac
+              echo "registry op attempt ${_a} failed; retrying in ${_delay}s..." >&2
+              sleep "$_delay"
+            done
+            return 1
+          }
+          cosign_retry() {
+            local _a _delay
+            for _a in 1 2 3 4; do
+              "$@" && return 0
+              case "$_a" in
+                1) _delay=15 ;;
+                2) _delay=45 ;;
+                3) _delay=90 ;;
+                *) return 1 ;;
+              esac
+              echo "cosign attempt ${_a} failed; retrying in ${_delay}s..." >&2
+              sleep "$_delay"
             done
             return 1
           }
@@ -909,18 +950,18 @@ jobs:
             D_ARM64="$(jq -r --arg t "$t" '.digests[$t]' .ci-in/arch-artifacts-arm64/arch-meta-arm64.json)"
             IMG="${IMAGE_PREFIX}-${t}"
 
-            docker buildx imagetools create \
+            registry_retry docker buildx imagetools create \
               -t "ghcr.io/${IMG}:${SHA_TAG}" \
               "ghcr.io/${IMG}@${D_AMD64}" \
               "ghcr.io/${IMG}@${D_ARM64}"
 
-            IDX="$(crane digest "ghcr.io/${IMG}:${SHA_TAG}")"
+            IDX="$(registry_retry crane digest "ghcr.io/${IMG}:${SHA_TAG}")"
             echo "digest_${t}=${IDX}" >> "$GITHUB_OUTPUT"
 
             REGS=("ghcr.io/${IMG}")
             if [ "$HUB_ENABLED" = "true" ]; then
-              crane copy "ghcr.io/${IMG}@${IDX}" "index.docker.io/${IMG}:${SHA_TAG}"
-              test "$(crane digest "index.docker.io/${IMG}:${SHA_TAG}")" = "${IDX}"
+              registry_retry crane copy "ghcr.io/${IMG}@${IDX}" "index.docker.io/${IMG}:${SHA_TAG}"
+              test "$(registry_retry crane digest "index.docker.io/${IMG}:${SHA_TAG}")" = "${IDX}"
               REGS+=("index.docker.io/${IMG}")
             fi
 
@@ -940,17 +981,17 @@ jobs:
 
             IFS=',' read -r -a TAG_LIST <<< "${PROMOTE_TAGS}"
             for tag in "${TAG_LIST[@]}"; do
-              crane tag "ghcr.io/${IMG}@${IDX}" "${tag}"
+              registry_retry crane tag "ghcr.io/${IMG}@${IDX}" "${tag}"
               if [ "$HUB_ENABLED" = "true" ]; then
-                crane tag "index.docker.io/${IMG}@${IDX}" "${tag}"
+                registry_retry crane tag "index.docker.io/${IMG}@${IDX}" "${tag}"
               fi
             done
           done
 
           CORE_AMD64="$(jq -r '.digests.core' .ci-in/arch-artifacts-amd64/arch-meta-amd64.json)"
           CORE_ARM64="$(jq -r '.digests.core' .ci-in/arch-artifacts-arm64/arch-meta-arm64.json)"
-          AMD64_BYTES="$(crane manifest "ghcr.io/${IMAGE_PREFIX}-core@${CORE_AMD64}" | jq '[.layers[].size] | add')"
-          ARM64_BYTES="$(crane manifest "ghcr.io/${IMAGE_PREFIX}-core@${CORE_ARM64}" | jq '[.layers[].size] | add')"
+          AMD64_BYTES="$(registry_retry crane manifest "ghcr.io/${IMAGE_PREFIX}-core@${CORE_AMD64}" | jq '[.layers[].size] | add')"
+          ARM64_BYTES="$(registry_retry crane manifest "ghcr.io/${IMAGE_PREFIX}-core@${CORE_ARM64}" | jq '[.layers[].size] | add')"
           AMD64_MB="$(python3 -c "print(f'{int(${AMD64_BYTES})/1000000:.1f}')")"
           ARM64_MB="$(python3 -c "print(f'{int(${ARM64_BYTES})/1000000:.1f}')")"
 
