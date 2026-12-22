@@ -4,6 +4,15 @@ All notable changes to `dgcosenza/harbor` are documented in this file.
 
 Maintained by **Daniel G. Cosenza from FNX Labs**.
 
+## [2.15.5] - 2026-12-22
+
+### Automated Daily Build
+- Verified components: Harbor `2.15.5`, Targets `core, portal, jobservice, registry, registryctl, trivy, exporter`, Trivy `0.77.0`, Base OS `Debian 13.8 (trixie-slim)`.
+- Architectures verified: `linux/amd64, linux/arm64` (native smoke tests + Dive efficiency gate).
+- Upstream status: refreshed base OS, dependencies, and supply-chain attestations.
+- Vulnerability gate: **0 fixable findings of any severity** in Trivy and Grype (SBOM scan) (18 upstream-unfixed).
+- Published multi-arch digest (Docker Hub + GHCR + GitLab): `dgcosenza/harbor-core@sha256:53426aa3132a1dee6ffc09707434a4aecc4cb6c02e8bde6647e100c1777e4cac` (Cosign OIDC signed + SPDX/CycloneDX SBOM + SLSA L3 provenance).
+
 ## [2.15.5] - 2026-12-21
 
 ### Automated Daily Build
