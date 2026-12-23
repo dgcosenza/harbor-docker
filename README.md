@@ -62,20 +62,27 @@ A source-built, multi-arch, rootless **Debian 13 (`trixie-slim`)** 7-image conta
 <!-- versions:start -->
 | Component | Resolved Version |
 | --- | --- |
-| Harbor | `2.15.5` |
+| Harbor | `2.16.0` |
 | Targets | `core, portal, jobservice, registry, registryctl, trivy, exporter` |
 | Trivy | `0.77.0` |
 | Base OS | `Debian 13.8 (trixie-slim)` |
 | Architectures | `linux/amd64, linux/arm64` |
-| Compressed size (per arch) | `amd64: 61.8 MB, arm64: 59.5 MB` |
-| Last verified build (UTC) | `2026-12-22` |
-| Published multi-arch digest | `dgcosenza/harbor-core@sha256:53426aa3132a1dee6ffc09707434a4aecc4cb6c02e8bde6647e100c1777e4cac` |
-| GHCR mirror | `ghcr.io/dgcosenza/harbor-core@sha256:53426aa3132a1dee6ffc09707434a4aecc4cb6c02e8bde6647e100c1777e4cac` |
-| GitLab mirror | `registry.gitlab.com/dgcosenza/containers/harbor-core@sha256:53426aa3132a1dee6ffc09707434a4aecc4cb6c02e8bde6647e100c1777e4cac` |
+| Compressed size (per arch) | `amd64: 61.9 MB, arm64: 59.6 MB` |
+| Last verified build (UTC) | `2026-12-23` |
+| Published multi-arch digest | `dgcosenza/harbor-core@sha256:2b20eb592d2d3c36ccef2031ac45fd78941dfc246e6bec525ffba752ac1eb0da` |
+| GHCR mirror | `ghcr.io/dgcosenza/harbor-core@sha256:2b20eb592d2d3c36ccef2031ac45fd78941dfc246e6bec525ffba752ac1eb0da` |
+| GitLab mirror | `registry.gitlab.com/dgcosenza/containers/harbor-core@sha256:2b20eb592d2d3c36ccef2031ac45fd78941dfc246e6bec525ffba752ac1eb0da` |
 | Supply chain | Cosign OIDC signed + SPDX & CycloneDX SBOM attestations + SLSA Build L3 provenance |
-| Security gate (Trivy + Grype on SBOM) | **0 fixable findings of any severity** (18 upstream-unfixed) |
+| Security gate (Trivy + Grype on SBOM) | **0 fixable findings of any severity** (21 upstream-unfixed) |
 
-Currently tracked upstream-unfixed findings (no fix released): `CVE-2025-69720`, `CVE-2026-119373`, `CVE-2026-119374`, `CVE-2026-119379`, `CVE-2026-119586`, `CVE-2026-12064`, `CVE-2026-137717`, `CVE-2026-154739`, `CVE-2026-154740`, `CVE-2026-16742` (+8 more in CI artifacts).
+**Recent upstream changes:**
+- <!-- Release notes generated using configuration in .github/release.yml at v2.16.0 -->
+- Harbor fails to create replication policy when the upstream is Harbor and username password is empty [#24508](https://github.com/goharbor/harbor/issues/24508)
+- Update artifact_accessory to add source column to identify accessory by @stonezdj in https://github.com/goharbor/harbor/pull/23144
+- feat: replace redis with valkey as cache backend by @chlins in https://github.com/goharbor/harbor/pull/23157
+- Full Multi-Architecture Enablement for Harbor (amd64 + arm64) by @ranimandepudi in https://github.com/goharbor/harbor/pull/22311
+
+Currently tracked upstream-unfixed findings (no fix released): `CVE-2025-69720`, `CVE-2026-119373`, `CVE-2026-119374`, `CVE-2026-119379`, `CVE-2026-119586`, `CVE-2026-12064`, `CVE-2026-137717`, `CVE-2026-144713`, `CVE-2026-144715`, `CVE-2026-146838` (+11 more in CI artifacts).
 <!-- versions:end -->
 
 ---

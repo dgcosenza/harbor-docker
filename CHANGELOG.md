@@ -4,6 +4,20 @@ All notable changes to `dgcosenza/harbor` are documented in this file.
 
 Maintained by **Daniel G. Cosenza from FNX Labs**.
 
+## [2.16.0] - 2026-12-23
+
+### Automated Daily Build
+- Verified components: Harbor `2.16.0`, Targets `core, portal, jobservice, registry, registryctl, trivy, exporter`, Trivy `0.77.0`, Base OS `Debian 13.8 (trixie-slim)`.
+- Architectures verified: `linux/amd64, linux/arm64` (native smoke tests + Dive efficiency gate).
+- Upstream changes:
+  - <!-- Release notes generated using configuration in .github/release.yml at v2.16.0 -->
+  - Harbor fails to create replication policy when the upstream is Harbor and username password is empty [#24508](https://github.com/goharbor/harbor/issues/24508)
+  - Update artifact_accessory to add source column to identify accessory by @stonezdj in https://github.com/goharbor/harbor/pull/23144
+  - feat: replace redis with valkey as cache backend by @chlins in https://github.com/goharbor/harbor/pull/23157
+  - Full Multi-Architecture Enablement for Harbor (amd64 + arm64) by @ranimandepudi in https://github.com/goharbor/harbor/pull/22311
+- Vulnerability gate: **0 fixable findings of any severity** in Trivy and Grype (SBOM scan) (21 upstream-unfixed).
+- Published multi-arch digest (Docker Hub + GHCR + GitLab): `dgcosenza/harbor-core@sha256:2b20eb592d2d3c36ccef2031ac45fd78941dfc246e6bec525ffba752ac1eb0da` (Cosign OIDC signed + SPDX/CycloneDX SBOM + SLSA L3 provenance).
+
 ## [2.15.5] - 2026-12-22
 
 ### Automated Daily Build

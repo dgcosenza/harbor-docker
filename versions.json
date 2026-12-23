@@ -3,40 +3,40 @@
   "upstream_name": "goharbor/harbor",
   "upstream_license": "Apache-2.0",
   "packaging_license": "MIT",
-  "upstream_version": "2.15.5",
-  "changelog_version": "2.15.5",
+  "upstream_version": "2.16.0",
+  "changelog_version": "2.16.0",
   "architectures": [
     "linux/amd64",
     "linux/arm64"
   ],
   "sizes_mb": {
-    "amd64": "61.8",
-    "arm64": "59.5"
+    "amd64": "61.9",
+    "arm64": "59.6"
   },
   "signed": true,
   "slsa_provenance": true,
   "components": {
-    "Harbor": "2.15.5",
+    "Harbor": "2.16.0",
     "Targets": "core, portal, jobservice, registry, registryctl, trivy, exporter",
     "Trivy": "0.77.0",
     "Base OS": "Debian 13.8 (trixie-slim)"
   },
   "target_digests": {
-    "core": "dgcosenza/harbor-core@sha256:53426aa3132a1dee6ffc09707434a4aecc4cb6c02e8bde6647e100c1777e4cac",
-    "portal": "sha256:3d29fbbeedf4871d850cefa1dde734c3fcbdae93f82e2b81ae061593400d1de0",
-    "jobservice": "sha256:347b562f9e502a5cdb21f2f9dfaa64ec71358fa7d3ef3928524693499d523f6c",
-    "registry": "sha256:43c53f16bd5c777f309a1ff27186b186892e4aba13fb43a8e457a7e1c60f00f0",
-    "registryctl": "sha256:37d4f82d8eee9ff9a0773acdb3fae0abfb524360dd32938177026506e7522d59",
-    "trivy": "sha256:3dbb91fd423d4203e3ea5e8e389fc882cf57a234746e2dc57232028ee1d5bb8c",
-    "exporter": "sha256:7ab6b5e77939319131566a279105848d6108e579f2736c748c7c13af5c397e91"
+    "core": "dgcosenza/harbor-core@sha256:2b20eb592d2d3c36ccef2031ac45fd78941dfc246e6bec525ffba752ac1eb0da",
+    "portal": "sha256:95be9efe43d363c1dcdd92b46e3ac09e846a240a8b9691137f2b95251f501769",
+    "jobservice": "sha256:e8ad44d3736f63b86543fc45ecf26e7309bba957bc30dca7de60d0c562d0f3db",
+    "registry": "sha256:97c4531c4c1e1b7ad40de480fbb1a29695940f9f8aeb5ccf8c8d46ba76ae7f5f",
+    "registryctl": "sha256:d22f2cff0f5147b2104cf189b4658cf35b09c175819c1c92428f26cf91a783f1",
+    "trivy": "sha256:5b875b7d1220a43a284077ed0e4bfd744e526a0299ee39f04f3a2ae30478f792",
+    "exporter": "sha256:fdc6a11cda9d4df952ff04e514a0bf021899a0a804ca0fc2f374b79ac5d4cc12"
   },
   "base_image": "debian:trixie-slim",
   "base_digest": "sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979",
   "debian_version": "13.8",
-  "build_date": "2026-12-22",
-  "built_at_utc": "2026-12-22T03:27:47Z",
-  "image_digest": "dgcosenza/harbor-core@sha256:53426aa3132a1dee6ffc09707434a4aecc4cb6c02e8bde6647e100c1777e4cac",
-  "ghcr_digest": "ghcr.io/dgcosenza/harbor-core@sha256:53426aa3132a1dee6ffc09707434a4aecc4cb6c02e8bde6647e100c1777e4cac",
+  "build_date": "2026-12-23",
+  "built_at_utc": "2026-12-23T03:56:04Z",
+  "image_digest": "dgcosenza/harbor-core@sha256:2b20eb592d2d3c36ccef2031ac45fd78941dfc246e6bec525ffba752ac1eb0da",
+  "ghcr_digest": "ghcr.io/dgcosenza/harbor-core@sha256:2b20eb592d2d3c36ccef2031ac45fd78941dfc246e6bec525ffba752ac1eb0da",
   "fixable_critical_high": 0,
   "unfixed_cves": [
     "CVE-2025-69720",
@@ -46,6 +46,9 @@
     "CVE-2026-119586",
     "CVE-2026-12064",
     "CVE-2026-137717",
+    "CVE-2026-144713",
+    "CVE-2026-144715",
+    "CVE-2026-146838",
     "CVE-2026-154739",
     "CVE-2026-154740",
     "CVE-2026-16742",
