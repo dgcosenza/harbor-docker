@@ -68,10 +68,10 @@ A source-built, multi-arch, rootless **Debian 13 (`trixie-slim`)** 7-image conta
 | Base OS | `Debian 13.8 (trixie-slim)` |
 | Architectures | `linux/amd64, linux/arm64` |
 | Compressed size (per arch) | `amd64: 61.9 MB, arm64: 59.6 MB` |
-| Last verified build (UTC) | `2026-12-23` |
-| Published multi-arch digest | `dgcosenza/harbor-core@sha256:4b1eb440d4eb76951679bb80830a95b46e7f8cb1db9fdcf2dbb2a2e405baae30` |
-| GHCR mirror | `ghcr.io/dgcosenza/harbor-core@sha256:4b1eb440d4eb76951679bb80830a95b46e7f8cb1db9fdcf2dbb2a2e405baae30` |
-| GitLab mirror | `registry.gitlab.com/dgcosenza/containers/harbor-core@sha256:4b1eb440d4eb76951679bb80830a95b46e7f8cb1db9fdcf2dbb2a2e405baae30` |
+| Last verified build (UTC) | `2026-12-24` |
+| Published multi-arch digest | `dgcosenza/harbor-core@sha256:82ff8b722221c8912a52912cee61be94f251379ddc3b1ffdc8846ac2522096a2` |
+| GHCR mirror | `ghcr.io/dgcosenza/harbor-core@sha256:82ff8b722221c8912a52912cee61be94f251379ddc3b1ffdc8846ac2522096a2` |
+| GitLab mirror | `registry.gitlab.com/dgcosenza/containers/harbor-core@sha256:82ff8b722221c8912a52912cee61be94f251379ddc3b1ffdc8846ac2522096a2` |
 | Supply chain | Cosign OIDC signed + SPDX & CycloneDX SBOM attestations + SLSA Build L3 provenance |
 | Security gate (Trivy + Grype on SBOM) | **0 fixable findings of any severity** (21 upstream-unfixed) |
 
