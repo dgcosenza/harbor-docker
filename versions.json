@@ -22,21 +22,21 @@
     "Base OS": "Debian 13.8 (trixie-slim)"
   },
   "target_digests": {
-    "core": "dgcosenza/harbor-core@sha256:4248f0f658629debc3a2337ec5baa26fe49a175f7bea76ed5ff13ecb4802b1a2",
-    "portal": "sha256:669b40e4bba9d45c62e08f3e0966f75a8108d9cf057c03f1f8e484ec4a71ebff",
-    "jobservice": "sha256:1bf72cff067cb656454e9853dd621db374e1a34a0ab0c2c7013fb3301a99f600",
-    "registry": "sha256:e2867504aa7cfd9b68dc189bdbfc2947877281469c616b8fc98ae2b3dbe3ff6b",
-    "registryctl": "sha256:04a4e921871c443fa63961e704426e643ed217666922098acb72869dfca28508",
-    "trivy": "sha256:77766a2a00ba04334a05359aafd017876fd5c8c4add9efe657db3369f6251ee1",
-    "exporter": "sha256:7a13433e21d7e66debe90f24e568d08a4799b84aacac49e570ca4d05a5350146"
+    "core": "dgcosenza/harbor-core@sha256:8663fcecf327d01c9ab8bb2213e64e87a3373ca4992f3f4d2369c5bbc6e4b8ad",
+    "portal": "sha256:b232a4fa23ad91aa96358dbe192543d437f2ac344b272df40bc6044b18a0bd37",
+    "jobservice": "sha256:e76cfefdc0cd09639479bd0ec123b84ba0f25f7b746cdd184ebc83e6330356aa",
+    "registry": "sha256:00de0f50313a48864cbc08b456485613f65a4d417196643a8b3d1f54caab4eb7",
+    "registryctl": "sha256:6f579dd221a3b068ab95c5a097a84c5259e4b1bde815a39c613dd005cb62d353",
+    "trivy": "sha256:79d2329533281a8f2e0b6b88869e5b742ef5d1d9d97404a8302309e29dfdeddc",
+    "exporter": "sha256:896843ab010c2eb02e5e435ddb509c85b8b084a8acc9f36c0937f77e94dd5e21"
   },
   "base_image": "debian:trixie-slim",
   "base_digest": "sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979",
   "debian_version": "13.8",
-  "build_date": "2026-12-27",
-  "built_at_utc": "2026-12-27T08:48:26Z",
-  "image_digest": "dgcosenza/harbor-core@sha256:4248f0f658629debc3a2337ec5baa26fe49a175f7bea76ed5ff13ecb4802b1a2",
-  "ghcr_digest": "ghcr.io/dgcosenza/harbor-core@sha256:4248f0f658629debc3a2337ec5baa26fe49a175f7bea76ed5ff13ecb4802b1a2",
+  "build_date": "2026-12-28",
+  "built_at_utc": "2026-12-28T09:46:53Z",
+  "image_digest": "dgcosenza/harbor-core@sha256:8663fcecf327d01c9ab8bb2213e64e87a3373ca4992f3f4d2369c5bbc6e4b8ad",
+  "ghcr_digest": "ghcr.io/dgcosenza/harbor-core@sha256:8663fcecf327d01c9ab8bb2213e64e87a3373ca4992f3f4d2369c5bbc6e4b8ad",
   "fixable_critical_high": 0,
   "unfixed_cves": [
     "CVE-2025-69720",
