@@ -71,10 +71,17 @@ RUN set -eux; \
         helm.sh/helm/v3@latest \
         go.opentelemetry.io/otel@latest \
         go.opentelemetry.io/otel/sdk@latest \
+        go.opentelemetry.io/otel/sdk/metric@latest \
+        go.opentelemetry.io/otel/metric@latest \
         go.opentelemetry.io/otel/trace@latest \
+        go.opentelemetry.io/otel/log@latest \
         go.opentelemetry.io/otel/exporters/otlp/otlptrace@latest \
         go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp@latest \
         go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp@latest \
         google.golang.org/grpc@latest; \
     go mod tidy; \
     go mod vendor; \
@@ -146,8 +153,18 @@ RUN set -eux; \
         github.com/redis/go-redis/v9@latest \
         github.com/docker/distribution@latest \
         go.opentelemetry.io/otel@latest \
+        go.opentelemetry.io/otel/sdk@latest \
+        go.opentelemetry.io/otel/sdk/metric@latest \
         go.opentelemetry.io/otel/metric@latest \
         go.opentelemetry.io/otel/trace@latest \
+        go.opentelemetry.io/otel/log@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp@latest \
         google.golang.org/grpc@latest; \
     go mod tidy; \
     install -d /out /out/notices; \
@@ -160,7 +177,24 @@ WORKDIR /src-trivy
 # hadolint ignore=DL3062
 RUN set -eux; \
     git clone --depth 1 --branch "v${TRIVY_VERSION}" https://github.com/aquasecurity/trivy.git /src-trivy; \
-    go get golang.org/x/net@latest golang.org/x/crypto@latest golang.org/x/sys@latest; \
+    go get \
+        golang.org/x/net@latest \
+        golang.org/x/crypto@latest \
+        golang.org/x/sys@latest \
+        go.opentelemetry.io/otel@latest \
+        go.opentelemetry.io/otel/sdk@latest \
+        go.opentelemetry.io/otel/sdk/metric@latest \
+        go.opentelemetry.io/otel/metric@latest \
+        go.opentelemetry.io/otel/trace@latest \
+        go.opentelemetry.io/otel/log@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@latest \
+        go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp@latest \
+        google.golang.org/grpc@latest; \
     go mod tidy; \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
         go build -buildvcs=false -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=${TRIVY_VERSION}" -o /out/trivy ./cmd/trivy; \
