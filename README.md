@@ -31,6 +31,16 @@
 [![FNX Labs Catalog](https://img.shields.io/badge/catalog-FNX%20Labs-0b1020?logo=githubpages&logoColor=white)](https://dgcosenza.github.io/)
 [![Retention Policy](https://img.shields.io/endpoint?url=https%3A%2F%2Fdgcosenza.github.io%2Fbadges%2Fcatalog%2Fretention.json)](https://dgcosenza.github.io/#retention-policy)
 
+> **What it is for (DevOps, Git & Tooling):** Enterprise CNCF cloud-native OCI container registry suite with RBAC, image replication, Trivy vulnerability scanning, web UI, and Prometheus metrics across 7 modular components.
+>
+> - **`harbor-core`:** Central Harbor REST API server handling authentication, RBAC, projects, webhooks, and token signing.
+> - **`harbor-portal`:** Harbor web administration interface served by rootless NGINX for browsing repositories, users, and scan reports.
+> - **`harbor-jobservice`:** Background worker pool executing Harbor replication, garbage collection, retention policies, and scheduled vulnerability scans.
+> - **`harbor-registry`:** OCI Distribution registry engine storing and serving Docker images, Helm charts, and OCI artifacts.
+> - **`harbor-registryctl`:** Management controller sidecar for Harbor Registry that coordinates garbage collection and storage configuration.
+> - **`harbor-trivy`:** Harbor Trivy interrogation adapter that scans stored container images for OS and library CVEs and generates SBOMs.
+> - **`harbor-exporter`:** Prometheus metrics exporter exposing Harbor project quotas, artifact counts, replication status, and registry health.
+
 A source-built, multi-arch, rootless **Debian 13 (`trixie-slim`)** 7-image container suite of [CNCF Harbor](https://goharbor.io/) (`harbor-core`, `harbor-portal`, `harbor-jobservice`, `harbor-registry`, `harbor-registryctl`, `harbor-trivy`, `harbor-exporter`). Maintained by **Daniel G. Cosenza from FNX Labs**.
 
 - **Docker Hub:** [`dgcosenza/harbor`](https://hub.docker.com/r/dgcosenza/harbor-core)
@@ -92,7 +102,7 @@ Identical OCI digests are published to **Docker Hub** (`dgcosenza/harbor`), **GH
 | `2` | Moving | Latest verified Harbor v2 stack. |
 | `latest` | Moving | Latest verified Harbor stack. |
 
-**Retention policy:** Floating/series tags (`latest`, version series) and GitHub Releases are kept indefinitely; current + 2 prior upstream versions are protected; daily `*-YYYYMMDD` snapshots are retained for **30 days** (min 14) and `sha-*` tags for **14 days** (min 7), pruned weekly on Sundays — see the [FNX Labs Retention & Cleanup Policy](https://dgcosenza.github.io/#retention-policy).
+**Retention policy:** Floating/series tags (`latest`, version series) and GitHub Releases are kept indefinitely; current + 2 prior upstream versions are protected; daily `*-YYYYMMDD` snapshots are retained for **30 days** (min 14) and `sha-*` tags for **14 days** (min 7), pruned weekly on Sundays - see the [FNX Labs Retention & Cleanup Policy](https://dgcosenza.github.io/#retention-policy).
 
 **Production pinning:** Pin by immutable digest:
 
@@ -184,5 +194,5 @@ docker buildx build \
 
 ## License
 
-- **Packaging, Dockerfile, scripts, and CI workflows:** [MIT License](https://github.com/dgcosenza/harbor-docker/blob/main/LICENSE) — copyright **Daniel G. Cosenza from FNX Labs**.
-- **Upstream application (Harbor):** `Apache-2.0` — see [`THIRD-PARTY-NOTICES.md`](https://github.com/dgcosenza/harbor-docker/blob/main/THIRD-PARTY-NOTICES.md) and [upstream license](https://github.com/goharbor/harbor/blob/main/LICENSE).
+- **Packaging, Dockerfile, scripts, and CI workflows:** [MIT License](https://github.com/dgcosenza/harbor-docker/blob/main/LICENSE) - copyright **Daniel G. Cosenza from FNX Labs**.
+- **Upstream application (Harbor):** `Apache-2.0` - see [`THIRD-PARTY-NOTICES.md`](https://github.com/dgcosenza/harbor-docker/blob/main/THIRD-PARTY-NOTICES.md) and [upstream license](https://github.com/goharbor/harbor/blob/main/LICENSE).
