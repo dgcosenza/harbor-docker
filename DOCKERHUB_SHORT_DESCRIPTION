@@ -1,1 +1,1 @@
-Hardened multi-arch CNCF Harbor 7-image container registry stack on Debian 13 (0 fixable CVEs).
+CNCF Harbor private OCI registry stack (7 images) with Trivy & RBAC. Hardened Debian 13, 0 CVEs.
