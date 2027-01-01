@@ -1585,7 +1585,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DH_REPO: ${{ env.IMAGE_PREFIX }}-core
-          DH_SHORT_DESC: ${{ steps.hub_sync.outputs.short_desc }}
+          DH_SHORT_DESC: 'CNCF Harbor Core API server (RBAC, auth, projects & tokens). Hardened Debian 13, 0 fixable CVEs.'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -1752,7 +1752,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DH_REPO: ${{ env.IMAGE_PREFIX }}-portal
-          DH_SHORT_DESC: ${{ steps.hub_sync.outputs.short_desc }}
+          DH_SHORT_DESC: 'CNCF Harbor Portal web UI on rootless NGINX for registry management. Debian 13, 0 fixable CVEs.'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -1919,7 +1919,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DH_REPO: ${{ env.IMAGE_PREFIX }}-jobservice
-          DH_SHORT_DESC: ${{ steps.hub_sync.outputs.short_desc }}
+          DH_SHORT_DESC: 'CNCF Harbor Jobservice worker (replication, GC, retention & scans). Debian 13, 0 fixable CVEs.'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -2086,7 +2086,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DH_REPO: ${{ env.IMAGE_PREFIX }}-registry
-          DH_SHORT_DESC: ${{ steps.hub_sync.outputs.short_desc }}
+          DH_SHORT_DESC: 'CNCF Harbor OCI Distribution registry storing images & artifacts. Hardened Debian 13, 0 CVEs.'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -2253,7 +2253,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DH_REPO: ${{ env.IMAGE_PREFIX }}-registryctl
-          DH_SHORT_DESC: ${{ steps.hub_sync.outputs.short_desc }}
+          DH_SHORT_DESC: 'CNCF Harbor Registry Controller managing GC & registry storage ops. Debian 13, 0 fixable CVEs.'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -2420,7 +2420,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DH_REPO: ${{ env.IMAGE_PREFIX }}-trivy
-          DH_SHORT_DESC: ${{ steps.hub_sync.outputs.short_desc }}
+          DH_SHORT_DESC: 'CNCF Harbor Trivy adapter for automated image CVE scanning & SBOMs. Debian 13, 0 fixable CVEs.'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -2587,7 +2587,7 @@ jobs:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DH_REPO: ${{ env.IMAGE_PREFIX }}-exporter
-          DH_SHORT_DESC: ${{ steps.hub_sync.outputs.short_desc }}
+          DH_SHORT_DESC: 'CNCF Harbor Prometheus exporter for registry metrics & project quotas. Debian 13, 0 fixable CVEs.'
         run: |
           set -euo pipefail
           python3 - <<'PY'
